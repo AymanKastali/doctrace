@@ -1,16 +1,16 @@
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import HttpUrl, ValidationError
 
-from doctrace.engine.settings import EngineSettings, IndexingSettings
+from doctrace.engine.settings import ChatSettings, EngineSettings, IndexingSettings
 
 ENV_EXAMPLE = Path(__file__).resolve().parents[2] / ".env.example"
 
 
 @pytest.fixture(autouse=True)
 def _clear_doctrace_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for field in IndexingSettings.model_fields:
+    for field in IndexingSettings.model_fields | ChatSettings.model_fields:
         monkeypatch.delenv(f"DOCTRACE_{field.upper()}", raising=False)
 
 
@@ -87,3 +87,32 @@ def test_thresholds_must_be_probabilities() -> None:
         EngineSettings(_env_file=None, injection_score_threshold=1.5)
     with pytest.raises(ValidationError):
         EngineSettings(_env_file=None, pii_score_threshold=-0.1)
+
+
+def test_chat_defaults() -> None:
+    settings = ChatSettings(_env_file=None)
+    assert settings.llm_model == "qwen3.5:9b"
+    assert settings.llm_context_tokens == 8192
+    assert settings.llm_timeout_seconds == 60
+    assert settings.query_history_turns == 3
+    assert settings.ollama_url == HttpUrl("http://127.0.0.1:11434")
+
+
+def test_chat_limits() -> None:
+    with pytest.raises(ValidationError):
+        ChatSettings(_env_file=None, llm_context_tokens=0)
+    with pytest.raises(ValidationError):
+        ChatSettings(_env_file=None, llm_timeout_seconds=0)
+    with pytest.raises(ValidationError):
+        ChatSettings(_env_file=None, query_history_turns=-1)
+
+
+def test_zero_history_turns_is_allowed() -> None:
+    assert ChatSettings(_env_file=None, query_history_turns=0).query_history_turns == 0
+
+
+def test_every_chat_setting_is_documented() -> None:
+    documented = ENV_EXAMPLE.read_text().splitlines()
+    for field in ChatSettings.model_fields:
+        prefix = f"DOCTRACE_{field.upper()}="
+        assert any(line.startswith(prefix) for line in documented), prefix

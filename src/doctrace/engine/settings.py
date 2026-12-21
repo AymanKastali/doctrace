@@ -1,8 +1,8 @@
-"""Engine settings: offline models, parsing and chunking limits, guardrails, and the index."""
+"""Engine settings: offline models, parsing and chunking limits, guardrails, the index and chat."""
 
 from pathlib import Path
 
-from pydantic import Field, HttpUrl, PositiveFloat, PositiveInt, SecretStr
+from pydantic import Field, HttpUrl, NonNegativeInt, PositiveFloat, PositiveInt, SecretStr
 
 from doctrace.core.settings import CoreSettings
 
@@ -35,13 +35,18 @@ class EngineSettings(CoreSettings):
         return self.models_dir / "injection-classifier"
 
 
-class IndexingSettings(EngineSettings):
-    """Ollama and Qdrant connections, the embedding model, collection and batch sizes.
+class OllamaSettings(EngineSettings):
+    """The Ollama connection every model call goes through; the host default uses loopback."""
+
+    ollama_url: HttpUrl = HttpUrl("http://127.0.0.1:11434")
+
+
+class IndexingSettings(OllamaSettings):
+    """The Qdrant connection, the embedding model, collection and batch sizes.
 
     Host defaults use loopback ports.
     """
 
-    ollama_url: HttpUrl = HttpUrl("http://127.0.0.1:11434")
     qdrant_url: HttpUrl = HttpUrl("http://127.0.0.1:6333")
     qdrant_api_key: SecretStr
     qdrant_collection: str = "chunks"
@@ -49,3 +54,13 @@ class IndexingSettings(EngineSettings):
     embedding_dimensions: PositiveInt = 1024
     embed_batch_size: PositiveInt = 32
     upsert_batch_size: PositiveInt = 128
+
+
+class ChatSettings(OllamaSettings):
+    """The chat model, its context window and timeout, and how much history a question sees."""
+
+    llm_model: str = "qwen3.5:9b"
+    # One context size for every chat call: Ollama reloads the model whenever it changes.
+    llm_context_tokens: PositiveInt = 8192
+    llm_timeout_seconds: PositiveFloat = 60
+    query_history_turns: NonNegativeInt = 3

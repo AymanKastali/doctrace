@@ -259,7 +259,7 @@ name = "Ollama stays in its adapter"
 type = "protected"
 protected_modules = ["ollama"]
 allowed_importers = ["doctrace.engine.adapters.ollama"]
-broken_contract_guidance = "Reach it through the DenseEmbedder port."
+broken_contract_guidance = "Reach it through the DenseEmbedder or StructuredLanguageModel port."
 
 [[tool.importlinter.contracts]]
 name = "Presidio stays in its adapter"

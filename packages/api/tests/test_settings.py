@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from doctrace_api.settings import ApiSettings
+from doctrace_api.settings import ApiSettings, PostgresSettings
 
 SETTINGS_VARIABLES = (
     "DOCTRACE_OLLAMA_URL",
@@ -59,3 +59,8 @@ def test_secrets_never_render() -> None:
     settings = ApiSettings(_env_file=None, qdrant_api_key="hunter2", postgres_password="hunter2")
     assert "hunter2" not in repr(settings)
     assert "hunter2" not in str(settings.model_dump())
+
+
+def test_postgres_settings_load_without_qdrant_key() -> None:
+    settings = PostgresSettings(_env_file=None, postgres_password="pw")
+    assert not hasattr(settings, "qdrant_api_key")

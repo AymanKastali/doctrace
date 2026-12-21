@@ -53,6 +53,7 @@ model download · runs on the author's laptop (i7-13620H, 30 GB RAM, RTX 4070 La
 | Lint / format | ruff |
 | Type checking | ty |
 | Config | pydantic-settings, env vars, `.env.example` |
+| Database access | SQLAlchemy 2.1 ORM (async, psycopg 3) + Alembic migrations, applied by the one-shot `migrate` service (`make migrate` on the host); SQL statements traced by `opentelemetry-instrumentation-sqlalchemy` |
 | Tests | pytest (unit per stage, integration against compose services), pytest-cov (90 % floor) |
 | Tracing | OpenTelemetry SDK; FastAPI requests traced by `opentelemetry-instrumentation-fastapi` |
 | Logging | structlog: JSON lines with trace id in containers; rich console rendering and tracebacks locally. stdlib `logging` (uvicorn, libraries) is routed through the same pipeline |
@@ -66,7 +67,9 @@ model download · runs on the author's laptop (i7-13620H, 30 GB RAM, RTX 4070 La
 
 A uv workspace: each package under `packages/` has its own `pyproject.toml`, `src/` layout
 and `tests/`. `doctrace_core` holds settings, logging and tracing; `doctrace_api` and
-`doctrace_ui` are the apps; `doctrace_engine` (the RAG pipeline) arrives in task 4.
+`doctrace_ui` are the apps; `doctrace_api.persistence` holds the app database's models,
+migrations and engine (an import contract keeps SQLAlchemy and Alembic there, plus the
+readiness check); `doctrace_engine` (the RAG pipeline) arrives in task 4.
 Boundaries and the full target architecture:
 [foundation design](superpowers/specs/2026-12-21-foundation-design.md#target-architecture-all-tasks).
 

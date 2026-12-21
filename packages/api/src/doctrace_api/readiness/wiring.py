@@ -10,6 +10,8 @@ from doctrace_api.readiness.checks import HttpEndpointCheck, PostgresCheck
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
     from doctrace_api.readiness.probe import DependencyCheck
     from doctrace_api.settings import ApiSettings
 
@@ -19,7 +21,9 @@ QDRANT_COLLECTIONS_PATH = "/collections"
 
 
 @asynccontextmanager
-async def open_dependency_checks(settings: ApiSettings) -> AsyncGenerator[list[DependencyCheck]]:
+async def open_dependency_checks(
+    settings: ApiSettings, engine: AsyncEngine
+) -> AsyncGenerator[list[DependencyCheck]]:
     """Yield the Ollama, Qdrant and Postgres checks; close their HTTP clients on exit."""
     qdrant_auth_header = {"api-key": settings.qdrant_api_key.get_secret_value()}
     async with (
@@ -31,5 +35,5 @@ async def open_dependency_checks(settings: ApiSettings) -> AsyncGenerator[list[D
         yield [
             HttpEndpointCheck("ollama", ollama_client, OLLAMA_VERSION_PATH),
             HttpEndpointCheck("qdrant", qdrant_client, QDRANT_COLLECTIONS_PATH),
-            PostgresCheck(settings),
+            PostgresCheck(engine),
         ]

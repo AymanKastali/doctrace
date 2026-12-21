@@ -1,6 +1,7 @@
 import httpx2
 import pytest
 
+from doctrace_api.persistence.database import create_database_engine
 from doctrace_api.readiness.checks import HttpEndpointCheck, PostgresCheck
 from doctrace_api.readiness.probe import DependencyUnavailableError
 from doctrace_api.settings import ApiSettings
@@ -56,8 +57,13 @@ async def test_postgres_check_unreachable_hides_credentials() -> None:
         qdrant_api_key="key",
     )
 
-    with pytest.raises(DependencyUnavailableError) as error:
-        await PostgresCheck(settings).check()
+    engine = create_database_engine(settings)
+
+    try:
+        with pytest.raises(DependencyUnavailableError) as error:
+            await PostgresCheck(engine).check()
+    finally:
+        await engine.dispose()
 
     assert error.value.reason == "OperationalError"
     assert "s3cret-value" not in str(error.value)

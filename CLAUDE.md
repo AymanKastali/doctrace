@@ -39,6 +39,8 @@ make up                               # build + start the full stack (GPU), wait
 make up-cpu                           # same, without the NVIDIA runtime
 make down                             # stop the stack (volumes kept)
 make logs                             # follow every service's logs
+make migrate                          # upgrade the app database to head (compose runs it before the API)
+make migration message="..."          # autogenerate a migration; read and fix it before it lands
 docker compose run --rm api python -m doctrace_engine.eval        # offline eval
 ```
 

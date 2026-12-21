@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format lint typecheck imports test test-integration audit secrets check run-api run-ui
+.PHONY: help install format lint typecheck imports test test-integration audit secrets check run-api run-ui up up-cpu down logs
 
 help: ## List every target
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -12,10 +12,13 @@ format: ## Format and auto-fix lint findings
 	uv run ruff format .
 	uv run ruff check --fix .
 
-lint: ## Check formatting, lint rules and Dockerfiles (no fixes)
+lint: ## Check formatting, lint rules, Dockerfiles, shell scripts and compose files (no fixes)
 	uv run ruff format --check .
 	uv run ruff check .
 	uv run hadolint packages/*/Dockerfile
+	uv run shellcheck docker/*/*.sh
+	docker compose --env-file .env.example config --quiet
+	docker compose --env-file .env.example -f compose.yaml -f compose.cpu.yaml config --quiet
 
 typecheck: ## Type-check all packages and tests
 	uv run ty check
@@ -44,3 +47,15 @@ run-api: ## Run the API locally with auto-reload on http://127.0.0.1:8000
 
 run-ui: ## Run the Streamlit UI locally on http://127.0.0.1:8501 (usage stats off: offline rule)
 	uv run streamlit run packages/ui/src/doctrace_ui/app.py --browser.gatherUsageStats false --server.headless true --server.address 127.0.0.1
+
+up: ## Build and start the stack on the GPU; returns once every service is healthy
+	docker compose up -d --build --wait
+
+up-cpu: ## Same as up, for machines without the NVIDIA runtime
+	docker compose -f compose.yaml -f compose.cpu.yaml up -d --build --wait
+
+down: ## Stop the stack (volumes are kept)
+	docker compose down
+
+logs: ## Follow the logs of every service
+	docker compose logs -f

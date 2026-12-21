@@ -48,20 +48,20 @@ model download · runs on the author's laptop (i7-13620H, 30 GB RAM, RTX 4070 La
 | Concern | Choice |
 |---|---|
 | Language | Python 3.14 (`.python-version` pins 3.14.10) |
-| Packaging / env | uv workspace (`packages/core`, `api`, `ui`; one lockfile; multi-stage Docker builds) |
+| Packaging / env | uv workspace (`packages/core`, `engine`, `api`, `ui`; one lockfile; multi-stage Docker builds); Torch (pulled by Docling) comes from the CPU-only PyTorch index: the GPU is reserved for Ollama (see VRAM budget) and the CUDA wheels would add several GB to every environment and image |
 | Architecture rules | import-linter contracts in the root `pyproject.toml` (`make imports`) |
 | Lint / format | ruff |
 | Type checking | ty |
 | Config | pydantic-settings, env vars, `.env.example` |
 | Database access | SQLAlchemy 2.1 ORM (async, psycopg 3) + Alembic migrations, applied by the one-shot `migrate` service (`make migrate` on the host); SQL statements traced by `opentelemetry-instrumentation-sqlalchemy` |
-| Tests | pytest (unit per stage, integration against compose services), pytest-cov (90 % floor) |
+| Tests | pytest (unit per stage, `integration` marker against compose services, `models` marker against the offline models from `make models`), pytest-cov (90 % floor) |
 | Tracing | OpenTelemetry SDK; FastAPI requests traced by `opentelemetry-instrumentation-fastapi` |
 | Logging | structlog: JSON lines with trace id in containers; rich console rendering and tracebacks locally. stdlib `logging` (uvicorn, libraries) is routed through the same pipeline |
 | Task runner | Makefile (`make help`), one target per check |
 | Git hooks | pre-commit framework: fast fixers and secret scan on commit; full gate (lint, ty, tests, security) on push |
 | Security scans | ruff `S` rules (flake8-bandit), gitleaks (staged changes on commit, whole history on push), pip-audit (known CVEs in locked deps) |
 | CI | GitHub Actions: lint, type-check, tests, image build — added as the project's last task |
-| Containers | multi-stage uv builds, non-root users, healthchecks, named volumes, images pinned by tag + digest; Dockerfiles linted with hadolint (`hadolint-py`), container shell scripts with ShellCheck (`shellcheck-py`), compose files validated with `docker compose config` |
+| Containers | one root `Dockerfile`, a target per app (`api`, `ui`) sharing the builder and runtime stages; multi-stage uv builds, non-root users, healthchecks, named volumes, images pinned by tag + digest; Dockerfiles linted with hadolint (`hadolint-py`), container shell scripts with ShellCheck (`shellcheck-py`), compose files validated with `docker compose config` |
 
 ## Code layout
 
@@ -69,7 +69,11 @@ A uv workspace: each package under `packages/` has its own `pyproject.toml`, `sr
 and `tests/`. `doctrace_core` holds settings, logging and tracing; `doctrace_api` and
 `doctrace_ui` are the apps; `doctrace_api.persistence` holds the app database's models,
 migrations and engine (an import contract keeps SQLAlchemy and Alembic there, plus the
-readiness check); `doctrace_engine` (the RAG pipeline) arrives in task 4.
+readiness check). `doctrace_engine` is the RAG pipeline: `ports` (interfaces such as
+`PdfConverter`), `documents` (what stages hand to each other, and the processing errors),
+`stages` (one package per stage, independent of each other) and `adapters` (the only home of
+Docling, Transformers and the Hugging Face Hub client). Docling's models and the embedding
+tokenizer are downloaded once by `make models` into `models/` and loaded from disk.
 Boundaries and the full target architecture:
 [foundation design](superpowers/specs/2026-12-21-foundation-design.md#target-architecture-all-tasks).
 

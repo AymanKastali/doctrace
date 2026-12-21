@@ -32,7 +32,8 @@ make format                           # ruff format + ruff check --fix
 make check                            # everything the pre-push hook runs
 make imports                          # architecture contracts (import-linter)
 make test                             # unit tests (no services needed)
-make test-integration                 # needs `make up`
+make test-integration                 # needs `make up` and `make models`
+make models                           # download Docling models + embedding tokenizer once (offline afterwards)
 make run-api                          # API on 127.0.0.1:8000 (reload)
 make run-ui                           # Streamlit on 127.0.0.1:8501
 make up                               # build + start the full stack (GPU), waits until healthy

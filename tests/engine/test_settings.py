@@ -3,14 +3,14 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from doctrace.engine.settings import EngineSettings
+from doctrace.engine.settings import EngineSettings, IndexingSettings
 
 ENV_EXAMPLE = Path(__file__).resolve().parents[2] / ".env.example"
 
 
 @pytest.fixture(autouse=True)
 def _clear_doctrace_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for field in EngineSettings.model_fields:
+    for field in IndexingSettings.model_fields:
         monkeypatch.delenv(f"DOCTRACE_{field.upper()}", raising=False)
 
 
@@ -36,3 +36,37 @@ def test_every_setting_is_documented() -> None:
 def test_rejects_non_positive_chunk_size() -> None:
     with pytest.raises(ValidationError):
         EngineSettings(_env_file=None, chunk_max_tokens=0)
+
+
+def test_indexing_defaults() -> None:
+    settings = IndexingSettings(_env_file=None, qdrant_api_key="k")
+    assert settings.qdrant_collection == "chunks"
+    assert settings.embedding_model == "qwen3-embedding:0.6b"
+    assert settings.embedding_dimensions == 1024
+    assert settings.embed_batch_size == 32
+    assert settings.upsert_batch_size == 128
+
+
+def test_indexing_requires_qdrant_api_key() -> None:
+    with pytest.raises(ValidationError):
+        IndexingSettings(_env_file=None)
+
+
+def test_engine_settings_need_no_qdrant_key() -> None:
+    settings = EngineSettings(_env_file=None)
+    assert not hasattr(settings, "qdrant_api_key")
+
+
+def test_indexing_reads_api_key_from_secrets_dir(tmp_path: Path) -> None:
+    (tmp_path / "doctrace_qdrant_api_key").write_text("key-from-file")
+
+    settings = IndexingSettings(_env_file=None, _secrets_dir=tmp_path)
+
+    assert settings.qdrant_api_key.get_secret_value() == "key-from-file"
+
+
+def test_every_indexing_setting_is_documented() -> None:
+    documented = ENV_EXAMPLE.read_text().splitlines()
+    for field in IndexingSettings.model_fields:
+        prefix = f"DOCTRACE_{field.upper()}="
+        assert any(line.startswith(prefix) for line in documented), prefix

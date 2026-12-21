@@ -1,4 +1,4 @@
-"""Dependency checks: an HTTP endpoint answering 2xx, and Postgres answering a query.
+"""Dependency checks: an HTTP endpoint answering 2xx, and the database answering a query.
 
 Failure reasons name only an HTTP status or an exception type: error messages from
 the drivers can contain connection details, credentials included.
@@ -7,12 +7,13 @@ the drivers can contain connection details, credentials included.
 from typing import TYPE_CHECKING
 
 import httpx2
-import psycopg
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from doctrace_api.readiness.probe import DependencyUnavailableError
 
 if TYPE_CHECKING:
-    from doctrace_api.settings import ApiSettings
+    from sqlalchemy.ext.asyncio import AsyncEngine
 
 
 class HttpEndpointCheck:
@@ -34,22 +35,16 @@ class HttpEndpointCheck:
 
 
 class PostgresCheck:
-    """Passes when a fresh connection to the app database answers `SELECT 1`."""
+    """Passes when a connection from the app's engine answers `SELECT 1`."""
 
     name = "postgres"
 
-    def __init__(self, settings: ApiSettings) -> None:
-        self._settings = settings
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
 
     async def check(self) -> None:
         try:
-            async with await psycopg.AsyncConnection.connect(
-                host=self._settings.postgres_host,
-                port=self._settings.postgres_port,
-                dbname=self._settings.postgres_db,
-                user=self._settings.postgres_user,
-                password=self._settings.postgres_password.get_secret_value(),
-            ) as connection:
-                await connection.execute("SELECT 1")
-        except psycopg.Error as error:
+            async with self._engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
+        except SQLAlchemyError as error:
             raise DependencyUnavailableError(type(error).__name__) from error

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
+from doctrace_api.persistence.database import open_database_engine
 from doctrace_api.readiness.wiring import open_dependency_checks
 from doctrace_api.routes import health
 from doctrace_api.settings import ApiSettings
@@ -37,16 +38,18 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        checks_context = (
-            open_dependency_checks(resolved_settings)
-            if readiness_checks is None
-            else nullcontext(readiness_checks)
-        )
-        async with checks_context as checks:
-            app.state.readiness_checks = checks
-            app.state.health_timeout_seconds = resolved_settings.health_timeout_seconds
-            app.state.tracer = active_tracer_provider.get_tracer(__name__)
-            yield
+        # The engine connects lazily, so opening it needs no running Postgres.
+        async with open_database_engine(resolved_settings, active_tracer_provider) as engine:
+            checks_context = (
+                open_dependency_checks(resolved_settings, engine)
+                if readiness_checks is None
+                else nullcontext(readiness_checks)
+            )
+            async with checks_context as checks:
+                app.state.readiness_checks = checks
+                app.state.health_timeout_seconds = resolved_settings.health_timeout_seconds
+                app.state.tracer = active_tracer_provider.get_tracer(__name__)
+                yield
 
     app = FastAPI(title="doctrace", lifespan=lifespan)
     app.include_router(health.router)

@@ -1,8 +1,12 @@
+import asyncio
 import json
 import time
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -11,9 +15,12 @@ from opentelemetry.trace import SpanKind
 
 from doctrace.api import app as app_module
 from doctrace.api.app import create_app
+from doctrace.api.ingestion_runtime import IngestionRuntime
 from doctrace.api.readiness.probe import DependencyCheck, DependencyUnavailableError
 from doctrace.api.settings import ApiSettings
 from doctrace.core.settings import CoreSettings
+
+from .ingestion_openers import no_ingestion
 
 UNREACHABLE_URL = "http://127.0.0.1:1"
 
@@ -41,12 +48,16 @@ def _settings(**overrides: Any) -> ApiSettings:  # noqa: ANN401 - forwarded to A
     )
 
 
+def _app(*args: Any, **kwargs: Any) -> FastAPI:  # noqa: ANN401 - forwarded to create_app
+    return create_app(*args, open_ingestion=no_ingestion, **kwargs)
+
+
 def _all_ok_checks() -> list[DependencyCheck]:
     return [OkCheck("ollama"), OkCheck("qdrant"), OkCheck("postgres")]
 
 
 def test_live_returns_ok() -> None:
-    app = create_app(_settings(), TracerProvider(), _all_ok_checks())
+    app = _app(_settings(), TracerProvider(), _all_ok_checks())
     with TestClient(app) as client:
         response = client.get("/health/live")
     assert response.status_code == 200
@@ -60,7 +71,7 @@ def test_live_emits_one_server_span_matching_the_log(
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
 
-    with TestClient(create_app(_settings(log_format="json"), provider, [])) as client:
+    with TestClient(_app(_settings(log_format="json"), provider, [])) as client:
         client.get("/health/live")
 
     server_spans = [s for s in exporter.get_finished_spans() if s.kind is SpanKind.SERVER]
@@ -84,13 +95,15 @@ def test_without_a_provider_the_app_configures_observability(
 
     monkeypatch.setattr(app_module, "configure_observability", fake_configure_observability)
 
-    with TestClient(app_module.create_app(_settings(), readiness_checks=[])) as client:
+    with TestClient(
+        app_module.create_app(_settings(), readiness_checks=[], open_ingestion=no_ingestion)
+    ) as client:
         assert client.get("/health/live").status_code == 200
     assert service_names == ["doctrace-api"]
 
 
 def test_ready_all_ok() -> None:
-    with TestClient(create_app(_settings(), TracerProvider(), _all_ok_checks())) as client:
+    with TestClient(_app(_settings(), TracerProvider(), _all_ok_checks())) as client:
         response = client.get("/health/ready")
 
     assert response.status_code == 200
@@ -101,7 +114,7 @@ def test_ready_all_ok() -> None:
 
 def test_ready_one_down_returns_503() -> None:
     checks = [OkCheck("ollama"), FailingCheck("qdrant"), OkCheck("postgres")]
-    with TestClient(create_app(_settings(), TracerProvider(), checks)) as client:
+    with TestClient(_app(_settings(), TracerProvider(), checks)) as client:
         response = client.get("/health/ready")
 
     assert response.status_code == 503
@@ -117,7 +130,7 @@ def test_ready_with_real_wiring_and_nothing_running() -> None:
         postgres_port=1,
         health_timeout_seconds=1.0,
     )
-    with TestClient(create_app(settings, TracerProvider())) as client:
+    with TestClient(_app(settings, TracerProvider())) as client:
         started = time.perf_counter()
         response = client.get("/health/ready")
         elapsed_seconds = time.perf_counter() - started
@@ -130,5 +143,23 @@ def test_ready_with_real_wiring_and_nothing_running() -> None:
 
 
 def test_old_health_path_is_gone() -> None:
-    with TestClient(create_app(_settings(), TracerProvider(), [])) as client:
+    with TestClient(_app(_settings(), TracerProvider(), [])) as client:
         assert client.get("/health").status_code == 404
+
+
+def test_live_is_503_when_worker_task_done() -> None:
+    @asynccontextmanager
+    async def stopped_worker(*_collaborators: object) -> AsyncGenerator[IngestionRuntime]:
+        async def finish_at_once() -> None:
+            return None
+
+        worker_task = asyncio.create_task(finish_at_once())
+        await worker_task
+        yield IngestionRuntime(document_service=None, worker_task=worker_task)  # ty: ignore[invalid-argument-type]
+
+    app = create_app(_settings(), TracerProvider(), [], open_ingestion=stopped_worker)
+    with TestClient(app) as client:
+        response = client.get("/health/live")
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "unavailable"}

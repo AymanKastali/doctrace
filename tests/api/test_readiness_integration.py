@@ -7,10 +7,12 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from doctrace.api.app import create_app
 from doctrace.api.settings import ApiSettings
 
+from .ingestion_openers import no_ingestion
+
 
 @pytest.mark.integration
 def test_ready_on_the_running_stack() -> None:
-    with TestClient(create_app(ApiSettings())) as client:
+    with TestClient(create_app(ApiSettings(), open_ingestion=no_ingestion)) as client:
         response = client.get("/health/ready")
 
     assert response.status_code == 200
@@ -31,7 +33,9 @@ def test_sql_spans_in_two_consecutive_lifespans(lifespan: str) -> None:
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
 
-    with TestClient(create_app(settings, tracer_provider=provider)) as client:
+    with TestClient(
+        create_app(settings, tracer_provider=provider, open_ingestion=no_ingestion)
+    ) as client:
         response = client.get("/health/ready")
 
     assert response.status_code == 200, lifespan

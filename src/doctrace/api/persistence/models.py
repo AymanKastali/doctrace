@@ -7,7 +7,6 @@ name, so later migrations can alter them by name.
 
 import uuid
 from datetime import datetime
-from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar
 
 from sqlalchemy import (
@@ -26,6 +25,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from doctrace.api.version_status import VersionStatus
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -38,16 +39,6 @@ NAMING_CONVENTION = {
     "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
     "pk": "pk_%(table_name)s",
 }
-
-
-class VersionStatus(StrEnum):
-    """Where a document version is in its ingestion lifecycle; stored as `text` + CHECK."""
-
-    QUEUED = "queued"
-    PROCESSING = "processing"
-    INDEXED = "indexed"
-    SUPERSEDED = "superseded"
-    FAILED = "failed"
 
 
 # A live version holds (or will hold) chunks in Qdrant; its file can't be uploaded again.

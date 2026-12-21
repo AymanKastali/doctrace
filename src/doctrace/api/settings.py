@@ -1,6 +1,8 @@
 """API settings: where the API's dependencies live and the secrets to reach them."""
 
-from pydantic import PositiveFloat, SecretStr
+from pathlib import Path
+
+from pydantic import PositiveFloat, PositiveInt, SecretStr
 
 from doctrace.core.settings import CoreSettings
 from doctrace.engine.settings import IndexingSettings
@@ -20,3 +22,5 @@ class ApiSettings(PostgresSettings, IndexingSettings):
     """Postgres and indexing settings plus the API's own; host defaults use loopback ports."""
 
     health_timeout_seconds: PositiveFloat = 2.0
+    upload_dir: Path = Path("data/uploads")
+    max_upload_bytes: PositiveInt = 50 * 1024 * 1024

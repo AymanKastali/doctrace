@@ -45,7 +45,10 @@ RUN app_script="$(/app/.venv/bin/python -c 'import doctrace.ui, pathlib; print(p
 
 FROM ${PYTHON_IMAGE} AS runtime
 RUN groupadd --gid 10001 doctrace \
-    && useradd --uid 10001 --gid doctrace --no-create-home --shell /usr/sbin/nologin doctrace
+    && useradd --uid 10001 --gid doctrace --no-create-home --shell /usr/sbin/nologin doctrace \
+    && mkdir -p /var/lib/doctrace/uploads /var/lib/doctrace/models \
+    && chown -R 10001:10001 /var/lib/doctrace
+# Named volumes mounted on these directories inherit the app user as owner.
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 DOCTRACE_LOG_FORMAT=json
 USER 10001:10001
 

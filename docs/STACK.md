@@ -53,6 +53,8 @@ model download · runs on the author's laptop (i7-13620H, 30 GB RAM, RTX 4070 La
 | Lint / format | ruff |
 | Type checking | ty |
 | Config | pydantic-settings, env vars, `.env.example` |
+| Background processing | Postgres is the ingestion queue: a `queued` row of `document_versions` is a job, claimed with `FOR UPDATE SKIP LOCKED`; one worker task inside the API process runs the pipeline on a dedicated thread, one PDF at a time; startup recovery re-queues versions left `processing` and sweeps orphaned Qdrant points (hence exactly one API replica). Rejected: FastAPI `BackgroundTasks` (a restart loses the job), Redis + arq/Celery or a worker container (scaling infrastructure, a non-goal) |
+| Uploads | FastAPI `UploadFile` with `python-multipart`, behind an ASGI body-size guard (Starlette spools files without a limit); files wait on the `uploads` volume until their version finishes |
 | Database access | SQLAlchemy 2.1 ORM (async, psycopg 3) + Alembic migrations, applied by the one-shot `migrate` service (`make migrate` on the host); SQL statements traced by `opentelemetry-instrumentation-sqlalchemy` |
 | Tests | pytest (unit per stage, `integration` marker against compose services, `models` marker against the offline models from `make models`), pytest-cov (90 % floor) |
 | Tracing | OpenTelemetry SDK; FastAPI requests traced by `opentelemetry-instrumentation-fastapi` |
@@ -74,7 +76,10 @@ readiness check). `doctrace.engine` is the RAG pipeline: `ports` (interfaces suc
 and the processing errors), `stages` (one package per stage, independent of each other) and
 `adapters` (the only home of Docling, Transformers, the Hugging Face Hub client, the Ollama
 client and the Qdrant client). Docling's models and the embedding
-tokenizer are downloaded once by `make models` into `models/` and loaded from disk.
+tokenizer are downloaded once (`make models` into `models/` on the host, the one-shot
+`models-init` service into the `doctrace_models` volume in compose) and loaded from disk.
+`doctrace.api.ingestion` holds the upload store, the pipeline that runs the engine's stages
+and the ingestion worker; `doctrace.api.documents` the document use cases behind the routes.
 Boundaries and the full target architecture:
 [foundation design](superpowers/specs/2026-12-21-foundation-design.md#target-architecture-all-tasks).
 

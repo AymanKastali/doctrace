@@ -37,6 +37,10 @@ class IndexingError(DocumentProcessingError):
     """Chunks could not be embedded or stored; the message names the failing step."""
 
 
+class ServiceUnavailableError(IndexingError):
+    """Ollama or Qdrant could not be reached; retrying later may succeed."""
+
+
 class PageCoverage(FrozenModel):
     """Which of the document's pages hold usable body text."""
 

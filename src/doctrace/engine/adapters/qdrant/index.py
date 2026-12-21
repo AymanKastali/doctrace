@@ -4,21 +4,23 @@ Every point carries its `version_id`, so readers filter on the indexed versions 
 version's points stay invisible until Postgres marks it indexed.
 """
 
+from contextlib import contextmanager
 from itertools import batched
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 from qdrant_client import QdrantClient, models
-from qdrant_client.http.exceptions import ApiException
+from qdrant_client.http.exceptions import ApiException, ResponseHandlingException
 
-from doctrace.engine.documents import IndexingError
+from doctrace.engine.documents import IndexingError, ServiceUnavailableError
 from doctrace.engine.ports.vector_index import StoredVector
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Generator, Mapping, Sequence
     from uuid import UUID
 
     from doctrace.engine.ports.vector_index import ChunkPoint
+    from doctrace.engine.settings import IndexingSettings
 
 DENSE_VECTOR_NAME = "dense"
 EMBEDDING_TEXT_FIELD = "embedding_text"
@@ -46,8 +48,28 @@ PAYLOAD_INDEXES: Mapping[str, models.PayloadSchemaType | models.TextIndexParams]
 }
 
 
+@contextmanager
+def open_qdrant_index(settings: IndexingSettings) -> Generator[QdrantVectorIndex]:
+    """Yield the index on its own Qdrant client; close the client on exit."""
+    client = QdrantClient(
+        url=str(settings.qdrant_url), api_key=settings.qdrant_api_key.get_secret_value()
+    )
+    try:
+        yield QdrantVectorIndex(
+            client,
+            settings.qdrant_collection,
+            settings.embedding_dimensions,
+            settings.upsert_batch_size,
+        )
+    finally:
+        client.close()
+
+
 class QdrantVectorIndex:
-    """Implements `VectorIndex`; Qdrant failures surface as `IndexingError` naming the step."""
+    """Implements `VectorIndex`; Qdrant failures surface as `IndexingError` naming the step.
+
+    Transport failures (Qdrant unreachable) are `ServiceUnavailableError`, so callers can retry.
+    """
 
     def __init__(
         self,
@@ -73,24 +95,32 @@ class QdrantVectorIndex:
 
     def delete_version(self, version_id: UUID) -> int:
         return self._call_qdrant(
-            "delete version", lambda: self._delete(VERSION_ID_FIELD, version_id)
+            "delete version", lambda: self._delete(_matching(VERSION_ID_FIELD, version_id))
         )
 
     def delete_document(self, document_id: UUID) -> int:
         return self._call_qdrant(
-            "delete document", lambda: self._delete(DOCUMENT_ID_FIELD, document_id)
+            "delete document", lambda: self._delete(_matching(DOCUMENT_ID_FIELD, document_id))
+        )
+
+    def delete_versions_except(self, kept_version_ids: Collection[UUID]) -> int:
+        return self._call_qdrant(
+            "delete other versions",
+            lambda: self._delete(_not_matching_any(VERSION_ID_FIELD, kept_version_ids)),
         )
 
     def _call_qdrant[T](self, step: str, operation: Callable[[], T]) -> T:
         try:
             return operation()
+        except ResponseHandlingException as error:
+            # Raised for transport failures: the server was never reached or never answered.
+            raise ServiceUnavailableError(self._failure_message(step, error)) from error
         except ApiException as error:
-            # Only the error type: the server's message may quote payload text.
-            message = (
-                f"qdrant {step} on collection {self._collection_name} failed: "
-                f"{type(error).__name__}"
-            )
-            raise IndexingError(message) from error
+            raise IndexingError(self._failure_message(step, error)) from error
+
+    def _failure_message(self, step: str, error: ApiException) -> str:
+        # Only the error type: the server's message may quote payload text.
+        return f"qdrant {step} on collection {self._collection_name} failed: {type(error).__name__}"
 
     def _ensure_collection(self) -> None:
         if self._client.collection_exists(self._collection_name):
@@ -148,8 +178,7 @@ class QdrantVectorIndex:
                 wait=True,
             )
 
-    def _delete(self, field_name: str, value: UUID) -> int:
-        matching_points = _matching(field_name, value)
+    def _delete(self, matching_points: models.Filter) -> int:
         # Counted just before deleting; exact while the ingestion pipeline is the only writer.
         matching_count = self._client.count(
             self._collection_name, count_filter=matching_points, exact=True
@@ -165,6 +194,14 @@ class QdrantVectorIndex:
 def _matching(field_name: str, value: UUID) -> models.Filter:
     condition = models.FieldCondition(key=field_name, match=models.MatchValue(value=str(value)))
     return models.Filter(must=[condition])
+
+
+def _not_matching_any(field_name: str, kept_values: Collection[UUID]) -> models.Filter:
+    """Points whose field holds none of the values; every point when no value is kept."""
+    if not kept_values:
+        return models.Filter()
+    kept = models.MatchAny(any=[str(value) for value in kept_values])
+    return models.Filter(must_not=[models.FieldCondition(key=field_name, match=kept)])
 
 
 def _stored_vector_by_hash(record: models.Record) -> tuple[str, StoredVector]:

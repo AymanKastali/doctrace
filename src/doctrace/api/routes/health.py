@@ -1,4 +1,4 @@
-"""Health probes: liveness (the process serves requests) and readiness (its dependencies do)."""
+"""Health probes: liveness (the process can do its work) and readiness (its dependencies can)."""
 
 from http import HTTPStatus
 from typing import Literal
@@ -15,11 +15,17 @@ router = APIRouter(prefix="/health")
 
 
 class LivenessResponse(BaseModel):
-    status: Literal["ok"]
+    status: Literal["ok", "unavailable"]
 
 
 @router.get("/live")
-def check_liveness() -> LivenessResponse:
+def check_liveness(request: Request, response: Response) -> LivenessResponse:
+    """Answer 200 while the process can do its work, 503 once the ingestion worker has stopped."""
+    worker_stopped = request.app.state.ingestion_task.done()
+    if worker_stopped:
+        logger.error("liveness_failed", reason="ingestion worker stopped")
+        response.status_code = HTTPStatus.SERVICE_UNAVAILABLE
+        return LivenessResponse(status="unavailable")
     logger.info("liveness_checked")
     return LivenessResponse(status="ok")
 

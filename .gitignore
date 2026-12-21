@@ -23,3 +23,6 @@ models/
 
 # Archify diagrams (local)
 .archify/
+
+# Uploaded PDFs waiting for ingestion (make run-api)
+data/

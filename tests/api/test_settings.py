@@ -15,6 +15,8 @@ SETTINGS_VARIABLES = (
     "DOCTRACE_POSTGRES_USER",
     "DOCTRACE_POSTGRES_PASSWORD",
     "DOCTRACE_HEALTH_TIMEOUT_SECONDS",
+    "DOCTRACE_UPLOAD_DIR",
+    "DOCTRACE_MAX_UPLOAD_BYTES",
 )
 
 
@@ -64,3 +66,9 @@ def test_secrets_never_render() -> None:
 def test_postgres_settings_load_without_qdrant_key() -> None:
     settings = PostgresSettings(_env_file=None, postgres_password="pw")
     assert not hasattr(settings, "qdrant_api_key")
+
+
+def test_upload_defaults() -> None:
+    settings = ApiSettings(_env_file=None, qdrant_api_key="k", postgres_password="p")
+    assert settings.upload_dir == Path("data/uploads")
+    assert settings.max_upload_bytes == 52_428_800

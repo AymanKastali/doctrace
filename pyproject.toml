@@ -31,11 +31,13 @@ engine = [
 ]
 api = [
     "alembic==1.20.1",
+    "doctrace[engine]",
     "fastapi==0.168.3",
     "httpx2==2.18.1",
     "opentelemetry-instrumentation-fastapi==0.67b2",
     "opentelemetry-instrumentation-sqlalchemy==0.67b2",
     "psycopg[binary]==3.3.10",
+    "python-multipart==0.0.37",
     "sqlalchemy[asyncio]==2.1.10",
     "uvicorn==0.58.0",
 ]
@@ -56,6 +58,7 @@ explicit = true
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }       # GPU is reserved for Ollama (STACK "VRAM budget")
 torchvision = { index = "pytorch-cpu" }
+doctrace = { workspace = true }
 
 [tool.ruff]
 target-version = "py314"
@@ -103,6 +106,9 @@ convention = "google"
 [tool.ty.src]
 include = ["src", "tests"]
 
+[tool.ty.environment]
+extra-paths = ["tests/engine"] # mirrors pytest's pythonpath: test-only helpers (document_builder)
+
 [tool.pytest]
 testpaths = ["tests"]
 pythonpath = ["tests/engine"] # test-only helpers (document_builder)
@@ -126,6 +132,8 @@ source = ["src"]
 branch = true
 omit = [
     "*/persistence/migrations/*", # Runs only against Postgres; covered by the integration tests.
+    "*/persistence/documents.py", # Queries only Postgres; covered by the integration tests.
+    "*/api/ingestion_runtime.py", # Builds the real clients; covered by the end-to-end tests.
     "*/adapters/docling/*",       # Needs downloaded models; covered by the models-marked tests.
 ]
 

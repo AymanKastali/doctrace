@@ -6,7 +6,7 @@ import ollama
 import pytest
 
 from doctrace.engine.adapters.ollama.embedder import OllamaEmbedder
-from doctrace.engine.documents import IndexingError
+from doctrace.engine.documents import IndexingError, ServiceUnavailableError
 from doctrace.engine.settings import IndexingSettings
 
 SECRET_TEXT = "confidential chunk text"
@@ -115,3 +115,25 @@ def test_vector_count_mismatch_raises_indexing_error() -> None:
 
     with pytest.raises(IndexingError, match="1 vectors for 2 texts"):
         embedder.embed_documents(["a", "b"])
+
+
+@pytest.mark.parametrize(
+    "error", [ConnectionError(), httpx.ConnectError("x")], ids=["connection", "transport"]
+)
+def test_ollama_connection_error_is_service_unavailable(error: Exception) -> None:
+    embedder = OllamaEmbedder(_FailingClient(error), embedding_model="m", batch_size=2)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(ServiceUnavailableError, match="embedding"):
+        embedder.embed_documents([SECRET_TEXT])
+
+
+@pytest.mark.parametrize(
+    "error", [ollama.ResponseError("x"), ollama.RequestError("x")], ids=["response", "request"]
+)
+def test_ollama_response_error_is_not_service_unavailable(error: Exception) -> None:
+    embedder = OllamaEmbedder(_FailingClient(error), embedding_model="m", batch_size=2)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(IndexingError) as raised:
+        embedder.embed_documents([SECRET_TEXT])
+
+    assert not isinstance(raised.value, ServiceUnavailableError)

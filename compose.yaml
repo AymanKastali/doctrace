@@ -21,6 +21,14 @@ x-postgres-env: &postgres-env
   DOCTRACE_POSTGRES_USER: ${DOCTRACE_POSTGRES_USER:?set it in .env}
   DOCTRACE_POSTGRES_DB: ${DOCTRACE_POSTGRES_DB:?set it in .env}
 
+# Where the engine's offline models live inside the API image; filled once by `models-init`.
+x-models-env: &models-env
+  DOCTRACE_MODELS_DIR: /var/lib/doctrace/models
+  DOCTRACE_TOKENIZER_REPO: ${DOCTRACE_TOKENIZER_REPO:?set it in .env}
+  DOCTRACE_TOKENIZER_REVISION: ${DOCTRACE_TOKENIZER_REVISION:?set it in .env}
+  # The image's user has no home directory; library caches go to a writable place.
+  HOME: /tmp
+
 x-ollama-image: &ollama-image ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
 
 services:
@@ -133,14 +141,44 @@ services:
       postgres:
         condition: service_healthy
 
+  # One-shot: downloads the Docling models and the embedding tokenizer into a volume, the only
+  # container that fetches them; a second run finds them in place and downloads nothing.
+  models-init:
+    <<: [*api-build, *hardening]
+    command: [python, -m, doctrace.engine.adapters.docling.download]
+    restart: "no"
+    environment:
+      <<: *models-env
+    volumes:
+      - doctrace_models:/var/lib/doctrace/models
+    healthcheck:
+      disable: true
+
+  # Exactly one replica: the ingestion worker's startup recovery assumes it is the only one.
   api:
     <<: [*api-build, *hardening]
     restart: unless-stopped
     environment:
-      <<: *postgres-env
+      <<: [*postgres-env, *models-env]
       DOCTRACE_OLLAMA_URL: http://ollama:11434
       DOCTRACE_QDRANT_URL: http://qdrant:6333
       DOCTRACE_HEALTH_TIMEOUT_SECONDS: ${DOCTRACE_HEALTH_TIMEOUT_SECONDS:?set it in .env}
+      DOCTRACE_EMBEDDING_MODEL: ${DOCTRACE_EMBEDDING_MODEL:?set it in .env}
+      DOCTRACE_EMBEDDING_DIMENSIONS: ${DOCTRACE_EMBEDDING_DIMENSIONS:?set it in .env}
+      DOCTRACE_CHUNK_MAX_TOKENS: ${DOCTRACE_CHUNK_MAX_TOKENS:?set it in .env}
+      DOCTRACE_PARSE_TIMEOUT_SECONDS: ${DOCTRACE_PARSE_TIMEOUT_SECONDS:?set it in .env}
+      DOCTRACE_PARSE_THREADS: ${DOCTRACE_PARSE_THREADS:?set it in .env}
+      DOCTRACE_QDRANT_COLLECTION: ${DOCTRACE_QDRANT_COLLECTION:?set it in .env}
+      DOCTRACE_EMBED_BATCH_SIZE: ${DOCTRACE_EMBED_BATCH_SIZE:?set it in .env}
+      DOCTRACE_UPSERT_BATCH_SIZE: ${DOCTRACE_UPSERT_BATCH_SIZE:?set it in .env}
+      DOCTRACE_UPLOAD_DIR: /var/lib/doctrace/uploads
+      DOCTRACE_MAX_UPLOAD_BYTES: ${DOCTRACE_MAX_UPLOAD_BYTES:?set it in .env}
+      # Offline at runtime: Hugging Face libraries must never reach the network.
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    volumes:
+      - doctrace_models:/var/lib/doctrace/models:ro
+      - uploads:/var/lib/doctrace/uploads
     # Each target is the setting's env var name: pydantic-settings reads /run/secrets/<that name>.
     secrets:
       - source: postgres_password
@@ -157,6 +195,8 @@ services:
       ollama-init:
         condition: service_completed_successfully
       migrate:
+        condition: service_completed_successfully
+      models-init:
         condition: service_completed_successfully
 
   ui:
@@ -184,3 +224,5 @@ volumes:
   postgres_data:
   qdrant_data:
   ollama_models:
+  doctrace_models:
+  uploads:

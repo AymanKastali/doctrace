@@ -51,7 +51,9 @@ scaling · cloud LLM APIs · agents / tool use · fine-tuning.
 1. Upload via UI → `POST /documents` (PDF only; validate MIME + magic bytes,
    size cap configurable, default 50 MB). Returns a document id and status
    `queued` immediately; processing runs in the background; UI polls
-   `GET /documents/{id}`.
+   `GET /documents/{id}` and lists documents with `GET /documents`.
+   `DELETE /documents/{id}` removes a document, its versions and its points, and
+   answers `409` while one of its versions is processing.
 2. **Dedup at document level:** SHA-256 of the file. Same hash already indexed →
    return the existing document, no work.
 3. **Parse** with Docling (OCR off). A PDF with no extractable text fails with a

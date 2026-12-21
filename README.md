@@ -18,17 +18,23 @@ A portfolio piece: a modern, end-to-end RAG pipeline built from hand-rolled stag
 
 ## Project layout
 
-A [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/): one lockfile,
-one package per deployable, each with its own `pyproject.toml`, `src/` layout and tests.
+One Python package, `doctrace`, in a [`src/` layout](https://packaging.python.org/discussions/src-layout-vs-flat-layout/);
+`tests/` mirrors it.
 
 ```
-packages/
-  core/   doctrace_core   shared settings, logging and tracing
-  api/    doctrace_api    FastAPI service
-  ui/     doctrace_ui     Streamlit app
+src/doctrace/
+  core/     shared settings, logging and tracing
+  engine/   RAG pipeline: stages, ports and adapters
+  api/      FastAPI service
+  ui/       Streamlit app
+tests/
+  core/  engine/  api/  ui/
 ```
 
-The API and UI never import each other, and core imports neither; `make imports` enforces it.
+Core's dependencies are the base install; the engine, API and UI each add an extra
+(`doctrace[engine]`, `doctrace[api]`, `doctrace[ui]`), so every image installs only its own;
+locally, `make install` installs them all. The API and UI
+never import each other, and core and the engine import neither; `make imports` enforces it.
 
 ## Getting started
 
@@ -36,7 +42,7 @@ Requirements: [uv](https://docs.astral.sh/uv/) 0.14.0. uv installs the Python ve
 pinned in `.python-version`.
 
 ```bash
-make install    # install every package and dev tool from the lockfile, plus git hooks
+make install    # install every extra and dev tool from the lockfile, plus git hooks
 make check      # the full quality gate (lint, types, architecture, tests, security)
 make run-api    # API on http://127.0.0.1:8000 (health check: /health)
 make run-ui     # UI on http://127.0.0.1:8501

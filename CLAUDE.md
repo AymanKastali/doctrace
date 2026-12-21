@@ -75,3 +75,6 @@ docker compose run --rm api python -m doctrace_engine.eval        # offline eval
 - Dependencies: `uv add` / `uv remove`, never hand-edit `uv.lock`.
 - Docker: multi-stage builds, non-root users, healthchecks, pinned image tags,
   internal services (Ollama, Qdrant, Postgres) never publish ports beyond what local dev needs.
+- Docker runs on the native Docker Engine (context `default`, with the NVIDIA runtime), never
+  Docker Desktop: its VM has no GPU and too little memory. The Makefile pins it; for raw
+  `docker` commands use `--context default`.

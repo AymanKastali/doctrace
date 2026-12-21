@@ -1,4 +1,6 @@
 .DEFAULT_GOAL := help
+# The stack needs the native engine's NVIDIA runtime, which Docker Desktop's VM lacks.
+export DOCKER_CONTEXT ?= default
 .PHONY: help install format lint typecheck imports test test-integration models audit secrets check run-api run-ui migrate migration up up-cpu down logs
 
 help: ## List every target
@@ -15,7 +17,7 @@ format: ## Format and auto-fix lint findings
 lint: ## Check formatting, lint rules, Dockerfiles, shell scripts and compose files (no fixes)
 	uv run ruff format --check .
 	uv run ruff check .
-	uv run hadolint packages/*/Dockerfile
+	uv run hadolint Dockerfile
 	uv run shellcheck docker/*/*.sh
 	docker compose --env-file .env.example config --quiet
 	docker compose --env-file .env.example -f compose.yaml -f compose.cpu.yaml config --quiet

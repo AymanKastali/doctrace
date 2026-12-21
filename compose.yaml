@@ -119,7 +119,7 @@ services:
   # One-shot: upgrades the app database to head, then exits; the only process that migrates.
   migrate:
     <<: [*api-build, *hardening]
-    command: [python, -m, doctrace_api.persistence.migrate]
+    command: [python, -m, doctrace.api.persistence.migrate]
     restart: "no"
     environment:
       <<: *postgres-env

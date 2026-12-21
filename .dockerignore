@@ -1,7 +1,6 @@
-# Allow-list: the build sees only what uv needs to install the workspace.
+# Allow-list: the build sees only what uv needs to install the project.
 *
 !pyproject.toml
 !uv.lock
 !.python-version
-!packages/*/pyproject.toml
-!packages/*/src
+!src

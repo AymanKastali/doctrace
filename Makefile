@@ -12,9 +12,10 @@ format: ## Format and auto-fix lint findings
 	uv run ruff format .
 	uv run ruff check --fix .
 
-lint: ## Check formatting and lint rules (no fixes)
+lint: ## Check formatting, lint rules and Dockerfiles (no fixes)
 	uv run ruff format --check .
 	uv run ruff check .
+	uv run hadolint packages/*/Dockerfile
 
 typecheck: ## Type-check all packages and tests
 	uv run ty check

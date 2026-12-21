@@ -5,10 +5,8 @@ from string import Template
 from typing import TYPE_CHECKING
 
 from doctrace.engine.ports.language_model import ChatMessage
-from doctrace.engine.stages.query_transformation.models import (
-    MAX_EXPANSION_QUERIES,
-    MIN_EXPANSION_QUERIES,
-)
+from doctrace.engine.questions import MAX_EXPANSION_QUERIES
+from doctrace.engine.stages.query_transformation.models import MIN_EXPANSION_QUERIES
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

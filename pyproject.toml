@@ -39,6 +39,7 @@ convention = "google"
     "S105",    # fake credentials in tests
     "S106",    # fake credentials in tests
 ]
+"**/migrations/**" = ["INP001"] # Alembic loads env.py and revisions by path, not as a package
 
 [tool.ty.src]
 include = ["packages"]
@@ -53,10 +54,30 @@ filterwarnings = ["error"]
 # Paths, not package names: Streamlit's AppTest runs the UI script by file, never importing doctrace_ui.
 source = ["packages/core/src", "packages/api/src", "packages/ui/src"]
 branch = true
+# Runs only against Postgres; covered by the integration tests.
+omit = ["*/persistence/migrations/*"]
 
 [tool.coverage.report]
 fail_under = 90
 show_missing = true
+
+# Alembic CLI (`make migration`); the URL comes from the settings, never from this file.
+[tool.alembic]
+# Also MIGRATIONS_LOCATION in doctrace_api.persistence.migrate (the image has no pyproject.toml).
+script_location = "doctrace_api.persistence:migrations"
+file_template = "%%(year)d_%%(month).2d_%%(day).2d_%%(rev)s_%%(slug)s"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_format"
+type = "exec"
+executable = "ruff"
+options = "format REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_fix"
+type = "exec"
+executable = "ruff"
+options = "check --fix REVISION_SCRIPT_FILENAME"
 
 [dependency-groups]
 dev = [

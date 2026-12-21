@@ -1,4 +1,4 @@
-"""Embeds chunk text with an Ollama embedding model, in batches, never truncating the input."""
+"""Embeds chunk text and search queries with an Ollama embedding model, never truncating input."""
 
 from contextlib import contextmanager
 from itertools import batched
@@ -6,14 +6,19 @@ from typing import TYPE_CHECKING
 
 import ollama
 
+from doctrace.engine.adapters.failure_errors import INDEXING_FAILURES, RETRIEVAL_FAILURES
 from doctrace.engine.adapters.ollama.client_errors import REJECTED_ERRORS, UNREACHABLE_ERRORS
-from doctrace.engine.documents import IndexingError, ServiceUnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
 
+    from doctrace.engine.adapters.failure_errors import RaisedErrorTypes
     from doctrace.engine.ports.embedder import DenseVector
     from doctrace.engine.settings import IndexingSettings
+
+# Qwen3-Embedding's query format; documents are embedded without it, as its model card says.
+QUERY_TEMPLATE = "Instruct: {instruction}\nQuery: {query}"
+QUERY_INSTRUCTION = "Given a question, retrieve passages from a document that answer it"
 
 
 @contextmanager
@@ -24,7 +29,7 @@ def open_ollama_embedder(settings: IndexingSettings) -> Generator[OllamaEmbedder
 
 
 class OllamaEmbedder:
-    """Implements `DenseEmbedder`; documents get no instruction prefix (that is for queries)."""
+    """Implements `DenseEmbedder`; only queries get Qwen3-Embedding's instruction prefix."""
 
     def __init__(self, client: ollama.Client, embedding_model: str, batch_size: int) -> None:
         self._client = client
@@ -38,24 +43,31 @@ class OllamaEmbedder:
     def embed_documents(self, texts: Sequence[str]) -> list[DenseVector]:
         vectors: list[DenseVector] = []
         for batch in batched(texts, self._batch_size, strict=False):
-            vectors.extend(self._embed_batch(batch))
+            vectors.extend(self._embed(batch, INDEXING_FAILURES))
         return vectors
 
-    def _embed_batch(self, batch: tuple[str, ...]) -> list[DenseVector]:
+    def embed_queries(self, texts: Sequence[str]) -> list[DenseVector]:
+        # One call, not batched: a question brings at most a handful of queries.
+        instructed_queries = [
+            QUERY_TEMPLATE.format(instruction=QUERY_INSTRUCTION, query=text) for text in texts
+        ]
+        return self._embed(instructed_queries, RETRIEVAL_FAILURES)
+
+    def _embed(self, texts: Sequence[str], failures: RaisedErrorTypes) -> list[DenseVector]:
         try:
             # truncate=False: an input over the model's context fails instead of being cut silently.
-            response = self._client.embed(model=self._embedding_model, input=batch, truncate=False)
+            response = self._client.embed(model=self._embedding_model, input=texts, truncate=False)
         except UNREACHABLE_ERRORS as error:
-            raise ServiceUnavailableError(self._failure_message(error)) from error
+            raise failures.unreachable(self._failure_message(error)) from error
         except REJECTED_ERRORS as error:
-            raise IndexingError(self._failure_message(error)) from error
+            raise failures.rejected(self._failure_message(error)) from error
         returned_count = len(response.embeddings)
-        if returned_count != len(batch):
+        if returned_count != len(texts):
             message = (
                 f"embedding with {self._embedding_model} returned {returned_count} "
-                f"vectors for {len(batch)} texts"
+                f"vectors for {len(texts)} texts"
             )
-            raise IndexingError(message)
+            raise failures.rejected(message)
         return [list(vector) for vector in response.embeddings]
 
     def _failure_message(self, error: Exception) -> str:

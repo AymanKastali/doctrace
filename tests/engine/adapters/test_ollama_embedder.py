@@ -7,6 +7,7 @@ import pytest
 
 from doctrace.engine.adapters.ollama.embedder import OllamaEmbedder
 from doctrace.engine.documents import IndexingError, ServiceUnavailableError
+from doctrace.engine.retrieval_errors import RetrievalError, RetrievalUnavailableError
 from doctrace.engine.settings import IndexingSettings
 
 SECRET_TEXT = "confidential chunk text"
@@ -137,3 +138,67 @@ def test_ollama_response_error_is_not_service_unavailable(error: Exception) -> N
         embedder.embed_documents([SECRET_TEXT])
 
     assert not isinstance(raised.value, ServiceUnavailableError)
+
+
+QUERY_INSTRUCTION = "Instruct: Given a question, retrieve passages from a document that answer it"
+
+
+def test_embed_queries_prefixes_the_instruction_in_one_call() -> None:
+    client = _StubClient()
+    embedder = OllamaEmbedder(client, embedding_model="m", batch_size=1)  # ty: ignore[invalid-argument-type]
+
+    vectors = embedder.embed_queries(["a", "bb"])
+
+    prefixed = [f"{QUERY_INSTRUCTION}\nQuery: a", f"{QUERY_INSTRUCTION}\nQuery: bb"]
+    assert client.calls == [{"model": "m", "input": prefixed, "truncate": False}]
+    assert vectors == [[float(len(text))] for text in prefixed]
+
+
+def test_embed_documents_get_no_instruction() -> None:
+    client = _StubClient()
+    embedder = OllamaEmbedder(client, embedding_model="m", batch_size=2)  # ty: ignore[invalid-argument-type]
+
+    embedder.embed_documents(["a"])
+
+    assert client.calls[0]["input"] == ["a"]
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (ConnectionError(), RetrievalUnavailableError),
+        (httpx.ReadTimeout("x"), RetrievalUnavailableError),
+        (ollama.ResponseError(SECRET_TEXT), RetrievalError),
+        (ollama.RequestError(SECRET_TEXT), RetrievalError),
+    ],
+    ids=["connection", "timeout", "response", "request"],
+)
+def test_embed_queries_errors_are_retrieval_errors(
+    error: Exception, expected: type[RetrievalError]
+) -> None:
+    embedder = OllamaEmbedder(_FailingClient(error), embedding_model="m", batch_size=2)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(expected, match="embedding") as raised:
+        embedder.embed_queries([SECRET_TEXT])
+
+    assert type(raised.value) is expected
+    assert SECRET_TEXT not in str(raised.value)
+    assert raised.value.__cause__ is error
+
+
+def test_embed_queries_vector_count_mismatch_is_a_retrieval_error() -> None:
+    embedder = OllamaEmbedder(_ShortClient(), embedding_model="m", batch_size=2)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(RetrievalError, match="1 vectors for 2 texts"):
+        embedder.embed_queries(["a", "b"])
+
+
+@pytest.mark.integration
+def test_embeds_queries_with_the_real_model(
+    real_embedder: tuple[OllamaEmbedder, IndexingSettings],
+) -> None:
+    embedder, settings = real_embedder
+
+    vectors = embedder.embed_queries(["What did the cat sit on?"])
+
+    assert [len(vector) for vector in vectors] == [settings.embedding_dimensions]

@@ -32,11 +32,13 @@ make format                           # ruff format + ruff check --fix
 make check                            # everything the pre-push hook runs
 make imports                          # architecture contracts (import-linter)
 make test                             # unit tests (no services needed)
-make test-integration                 # needs `docker compose up`
+make test-integration                 # needs `make up`
 make run-api                          # API on 127.0.0.1:8000 (reload)
 make run-ui                           # Streamlit on 127.0.0.1:8501
-docker compose up -d                  # full stack (GPU)
-docker compose -f compose.yaml -f compose.cpu.yaml up -d   # no NVIDIA GPU
+make up                               # build + start the full stack (GPU), waits until healthy
+make up-cpu                           # same, without the NVIDIA runtime
+make down                             # stop the stack (volumes kept)
+make logs                             # follow every service's logs
 docker compose run --rm api python -m doctrace_engine.eval        # offline eval
 ```
 

@@ -9,7 +9,9 @@ x-hardening: &hardening
 x-api-build: &api-build
   build:
     context: .
-    dockerfile: packages/api/Dockerfile
+    target: api
+    args:
+      APP: api
   image: doctrace-api:local
 
 # Where the app database is; shared by `migrate` and `api`.
@@ -160,7 +162,9 @@ services:
   ui:
     build:
       context: .
-      dockerfile: packages/ui/Dockerfile
+      target: ui
+      args:
+        APP: ui
     image: doctrace-ui:local
     restart: unless-stopped
     <<: *hardening

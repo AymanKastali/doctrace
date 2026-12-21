@@ -1,0 +1,24 @@
+[project]
+name = "doctrace-engine"
+version = "0.1.0"
+description = "doctrace RAG pipeline: stages, ports and adapters."
+requires-python = ">=3.14,<3.15"
+license = "MIT"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "docling==2.159.1",
+    "docling-core[chunking]==2.110.0",
+    "doctrace-core",
+    "huggingface-hub==2.8.0",
+    "transformers==5.27.1",
+    # Not imported; direct only so the root [tool.uv.sources] routes them to the CPU-only index.
+    "torch==2.16.0",
+    "torchvision==0.29.2",
+]
+
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+doctrace-core = { workspace = true }

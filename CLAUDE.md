@@ -32,7 +32,8 @@ make format                           # ruff format + ruff check --fix
 make check                            # everything the pre-push hook runs
 make imports                          # architecture contracts (import-linter)
 make test                             # unit tests (no services needed)
-make test-integration                 # needs `make up`
+make test-integration                 # needs `make up` and `make models`
+make models                           # download Docling models + embedding tokenizer once (offline afterwards)
 make run-api                          # API on 127.0.0.1:8000 (reload)
 make run-ui                           # Streamlit on 127.0.0.1:8501
 make up                               # build + start the full stack (GPU), waits until healthy
@@ -75,3 +76,6 @@ docker compose run --rm api python -m doctrace_engine.eval        # offline eval
 - Dependencies: `uv add` / `uv remove`, never hand-edit `uv.lock`.
 - Docker: multi-stage builds, non-root users, healthchecks, pinned image tags,
   internal services (Ollama, Qdrant, Postgres) never publish ports beyond what local dev needs.
+- Docker runs on the native Docker Engine (context `default`, with the NVIDIA runtime), never
+  Docker Desktop: its VM has no GPU and too little memory. The Makefile pins it; for raw
+  `docker` commands use `--context default`.

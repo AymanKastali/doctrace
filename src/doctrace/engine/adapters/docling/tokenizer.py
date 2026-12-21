@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
 from transformers import AutoTokenizer
 
-from doctrace.engine.adapters.docling.model_files import require_downloaded
+from doctrace.engine.adapters.model_files import require_downloaded
 
 if TYPE_CHECKING:
     from docling_core.transforms.chunker.tokenizer.base import BaseTokenizer

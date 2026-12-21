@@ -35,7 +35,7 @@ model download · runs on the author's laptop (i7-13620H, 30 GB RAM, RTX 4070 La
 | Query transformation | LLM-based: history-aware rewrite, multi-query expansion, router (doc question / chit-chat / out-of-scope) | Standard pre-retrieval techniques | HyDE |
 | Hybrid retrieval | Dense + BM25 prefetch → RRF fusion, pre-filtered by document | Covers both semantic and exact-term matches | Weighted score fusion |
 | Reranking | bge-reranker-v2-m3 cross-encoder (CPU), then dedup and context compression | CPU-friendly standard baseline; keeps VRAM for the LLM | Qwen3-Reranker-0.6B (GPU) |
-| Guardrails, input | Llama Prompt Guard 2 (86M, CPU) for injection; Presidio for PII redaction | LLM Guard archived Jul 2026; these are the maintained standards | Guardrails AI, NeMo Guardrails |
+| Guardrails, input | `protectai/deberta-v3-base-prompt-injection-v2` (public, Apache-2.0, CPU, pinned revision) for injection, Llama Prompt Guard 2 via settings; Presidio + spaCy `en_core_web_sm` for PII detection | No account needed, so anyone can clone and `make models`; Prompt Guard 2 is gated behind Meta's licence. Presidio is the maintained PII standard (LLM Guard archived Jul 2026) | Llama Prompt Guard 2; Guardrails AI, NeMo Guardrails |
 | Guardrails, output | Grounding check (claims ↔ cited chunks), PII scan, refusal when retrieval relevance is too low | Blocks ungrounded and out-of-scope answers | Llama Guard (12B, too big for 8 GB) |
 | Generation | Qwen3.5 9B (`qwen3.5:9b`) via Ollama (~6.6 GB), raised context window, structured prompt with numbered sources, inline `[n]` citations → page | Most-recommended 8 GB model for RAG in 2026 | Granite 4.1 8B |
 | Conversation memory | Per-session history persisted in Postgres and fed into query rewrite | History-aware retrieval | — |
@@ -89,7 +89,7 @@ Boundaries and the full target architecture:
 |---|---|---|
 | Qwen3.5 9B (Q4) | GPU (Ollama) | ~6.6 GB |
 | Qwen3-Embedding-0.6B (q8) | GPU (Ollama) | ~0.6 GB |
-| bge-reranker-v2-m3, Prompt Guard 2, Presidio | CPU | — |
+| bge-reranker-v2-m3, injection classifier, Presidio | CPU | — |
 
 Fits, with ~0.8 GB headroom for the KV cache. Verify during planning; if the raised context window doesn't fit, lower `num_ctx` before changing models.
 
@@ -101,6 +101,12 @@ Fits, with ~0.8 GB headroom for the KV cache. Verify during planning; if the rai
 
 ## Notes
 
-- Prompt Guard 2 is gated on Hugging Face: the first download needs an HF token; it runs offline afterwards.
+- The default injection classifier is English-only and targets prompt injection, not jailbreaks.
+  It is one layer of three: numbered, delimited sources with "answer only from sources"
+  (task 11) and the citation and grounding checks (task 12) are the others. Prompt Guard 2
+  (multilingual, jailbreaks) is a settings switch for anyone with access to it.
+- Presidio stays offline: its email recognizer uses `tldextract`, which would fetch the Public
+  Suffix List over HTTP; the Presidio adapter sets `TLDEXTRACT_PUBLIC_SUFFIX_LIST_URLS` empty
+  before import, so the bundled snapshot is used.
 - Docker shows no NVIDIA runtime yet; GPU passthrough may need `sudo nvidia-ctk runtime configure --runtime=docker`. Until then, `make up-cpu`.
 - `qdrant` runs the `-unprivileged` image variant (uid 1000), so it needs no root inside the container.

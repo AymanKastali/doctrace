@@ -26,6 +26,9 @@ x-models-env: &models-env
   DOCTRACE_MODELS_DIR: /var/lib/doctrace/models
   DOCTRACE_TOKENIZER_REPO: ${DOCTRACE_TOKENIZER_REPO:?set it in .env}
   DOCTRACE_TOKENIZER_REVISION: ${DOCTRACE_TOKENIZER_REVISION:?set it in .env}
+  DOCTRACE_INJECTION_MODEL_REPO: ${DOCTRACE_INJECTION_MODEL_REPO:?set it in .env}
+  DOCTRACE_INJECTION_MODEL_REVISION: ${DOCTRACE_INJECTION_MODEL_REVISION:?set it in .env}
+  DOCTRACE_INJECTION_LABEL: ${DOCTRACE_INJECTION_LABEL:?set it in .env}
   # The image's user has no home directory; library caches go to a writable place.
   HOME: /tmp
 
@@ -141,14 +144,17 @@ services:
       postgres:
         condition: service_healthy
 
-  # One-shot: downloads the Docling models and the embedding tokenizer into a volume, the only
-  # container that fetches them; a second run finds them in place and downloads nothing.
+  # One-shot: downloads the Docling models, the embedding tokenizer and the injection classifier
+  # into a volume, the only container that fetches them; a second run downloads nothing.
   models-init:
     <<: [*api-build, *hardening]
-    command: [python, -m, doctrace.engine.adapters.docling.download]
+    command: [python, -m, doctrace.engine.model_download]
     restart: "no"
     environment:
       <<: *models-env
+      # Only for a gated classifier (Prompt Guard 2), passed from the shell, never from .env;
+      # the API never gets it.
+      HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - doctrace_models:/var/lib/doctrace/models
     healthcheck:

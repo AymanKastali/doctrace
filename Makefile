@@ -32,9 +32,11 @@ test: ## Run unit tests with coverage
 	uv run pytest --cov
 
 # The CPU-only Torch builds carry a `+cpu` local tag PyPI doesn't know; audit them as the release they build.
+# en-core-web-sm is skipped: a URL wheel, not on PyPI, so no advisory database covers it (its hash
+# is pinned in uv.lock).
 audit: ## Scan locked dependencies for known vulnerabilities
 	@tmp=$$(mktemp) && trap 'rm -f "$$tmp"' EXIT && \
-	uv export --frozen --all-extras --all-groups --no-emit-project --format requirements.txt -o "$$tmp" --quiet && \
+	uv export --frozen --all-extras --all-groups --no-emit-project --no-emit-package en-core-web-sm --format requirements.txt -o "$$tmp" --quiet && \
 	sed -i -E 's/^(torch(vision)?==[0-9.]+)\+cpu/\1/' "$$tmp" && \
 	uv run pip-audit --strict --disable-pip --require-hashes -r "$$tmp"
 
@@ -46,8 +48,8 @@ check: lint typecheck imports test audit secrets ## Everything the pre-push hook
 test-integration: ## Run integration and model tests (needs make up and make models)
 	uv run pytest -m "integration or models"
 
-models: ## Download Docling models and the embedding tokenizer once (needed for the models tests)
-	uv run python -m doctrace.engine.adapters.docling.download
+models: ## Download Docling models, the embedding tokenizer and the injection classifier once
+	uv run python -m doctrace.engine.model_download
 
 run-api: ## Run the API locally with auto-reload on http://127.0.0.1:8000
 	uv run uvicorn doctrace.api.app:create_app --factory --reload --host 127.0.0.1 --port 8000

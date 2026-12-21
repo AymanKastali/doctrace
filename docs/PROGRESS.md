@@ -5,7 +5,7 @@ One line = one task = one PR, in build order. Details live in the
 
 - [x] 1. Foundation: uv, ruff, ty, pytest, Makefile, pre-commit hooks (pre-push gate), pydantic-settings config, `.env.example`, OpenTelemetry spans, structlog logs with trace id
 - [x] 2. Compose stack: Ollama, Qdrant, Postgres, model init step, GPU/CPU overrides, healthchecks
-- [ ] 3. App database: schema and migrations (documents, versions, conversations, turns)
+- [x] 3. App database: schema and migrations (documents, versions, conversations, turns)
 - [ ] 4. Document processing: Docling parse (no OCR), text normalization, HybridChunker with page/section/hash metadata
 - [ ] 5. Indexing: dense + BM25 embeddings, Qdrant upsert, incremental re-indexing
 - [ ] 6. Ingestion API: upload, validation, document dedup, background processing, status, delete

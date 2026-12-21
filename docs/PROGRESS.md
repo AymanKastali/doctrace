@@ -11,7 +11,7 @@ One line = one task = one PR, in build order. Details live in the
 - [x] 6. Ingestion API: upload, validation, document dedup, background processing, status, delete
 - [x] 7. Input guardrails: Prompt Guard 2 injection check + Presidio PII detection
 - [x] 8. Query transformation: route, history-aware rewrite, multi-query expansion
-- [ ] 9. Hybrid retrieval: dense + BM25 prefetch, RRF fusion, document pre-filter
+- [x] 9. Hybrid retrieval: dense + BM25 prefetch, RRF fusion, document pre-filter
 - [ ] 10. Post-retrieval: dedup, rerank, relevance threshold, compression, relevance gate
 - [ ] 11. Generation: numbered-source prompt, `[n]` citations, token-budgeted memory
 - [ ] 12. Output guardrails: citation check + batched grounding judge

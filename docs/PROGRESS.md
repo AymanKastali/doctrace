@@ -8,7 +8,7 @@ One line = one task = one PR, in build order. Details live in the
 - [x] 3. App database: schema and migrations (documents, versions, conversations, turns)
 - [x] 4. Document processing: Docling parse (no OCR), text normalization, HybridChunker with page/section/hash metadata
 - [x] 5. Indexing: dense + BM25 embeddings, Qdrant upsert, incremental re-indexing
-- [ ] 6. Ingestion API: upload, validation, document dedup, background processing, status, delete
+- [x] 6. Ingestion API: upload, validation, document dedup, background processing, status, delete
 - [ ] 7. Input guardrails: Prompt Guard 2 injection check + Presidio PII detection
 - [ ] 8. Query transformation: route, history-aware rewrite, multi-query expansion
 - [ ] 9. Hybrid retrieval: dense + BM25 prefetch, RRF fusion, document pre-filter

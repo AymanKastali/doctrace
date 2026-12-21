@@ -77,8 +77,8 @@ scaling · cloud LLM APIs · agents / tool use · fine-tuning.
 
 Each step below is a stage module and an OpenTelemetry span.
 
-1. **Input guardrails:** Prompt Guard 2 (injection/jailbreak) → block with a
-   polite refusal. Presidio detects PII in the question (see "PII policy").
+1. **Input guardrails:** a prompt-injection classifier (ProtectAI DeBERTa v3 by
+   default) → block with a polite refusal. Presidio detects PII in the question (see "PII policy").
 2. **Query transformation** (one structured-output LLM call):
    - route: `document_question` | `chitchat` | `out_of_scope`
    - standalone rewrite using conversation history
@@ -171,15 +171,16 @@ event with citations + inspector payload) · `GET /conversations/{id}` ·
 - Models are pulled once by an init step (`ollama pull` + Hugging Face download
   into a volume) and never fetched at runtime.
 - README with an architecture diagram, setup (incl. the
-  `nvidia-ctk runtime configure` step and the HF token for Prompt Guard 2) and
+  `nvidia-ctk runtime configure` step, and an optional HF token only for the gated
+  Prompt Guard 2) and
   screenshots of the inspector.
 
 ## Calls made after the builder check (author: Claude)
 
-- **Injection model is configurable.** Default `meta-llama/Llama-Prompt-Guard-2-86M`
-  (gated: one-time HF token at setup, documented in the README). Setting
-  `GUARD_INJECTION_MODEL` swaps in an ungated classifier if access isn't granted.
-  The init step fails with a clear message, never silently, if the download fails.
+- **Injection model is configurable.** Default `protectai/deberta-v3-base-prompt-injection-v2`
+  (public, no account needed). Llama Prompt Guard 2 is a switch of the
+  `DOCTRACE_INJECTION_*` settings, with `HF_TOKEN` passed from the shell for its gated
+  download. The init step fails with a clear message, never silently, if the download fails.
 - **Multi-document chat is in scope.** A conversation is scoped to one or more
   selected documents (a Qdrant filter on their indexed `version_id`s, so readers
   never see a half-written version); each source shows its filename + pages.

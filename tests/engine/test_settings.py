@@ -70,3 +70,20 @@ def test_every_indexing_setting_is_documented() -> None:
     for field in IndexingSettings.model_fields:
         prefix = f"DOCTRACE_{field.upper()}="
         assert any(line.startswith(prefix) for line in documented), prefix
+
+
+def test_guardrail_defaults() -> None:
+    settings = EngineSettings(_env_file=None)
+    assert settings.injection_model_repo == "protectai/deberta-v3-base-prompt-injection-v2"
+    assert settings.injection_model_revision == "90c9989b1a342275dd0d1a95aad283c04e075671"
+    assert settings.injection_label == "INJECTION"
+    assert settings.injection_score_threshold == 0.92
+    assert settings.pii_score_threshold == 0.4
+    assert settings.injection_model_dir == Path("models/injection-classifier")
+
+
+def test_thresholds_must_be_probabilities() -> None:
+    with pytest.raises(ValidationError):
+        EngineSettings(_env_file=None, injection_score_threshold=1.5)
+    with pytest.raises(ValidationError):
+        EngineSettings(_env_file=None, pii_score_threshold=-0.1)

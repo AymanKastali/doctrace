@@ -10,7 +10,7 @@ from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.exceptions import ConversionError
 from docling_core.types.io import DocumentStream
 
-from doctrace.engine.adapters.docling.model_files import require_downloaded
+from doctrace.engine.adapters.model_files import require_downloaded
 from doctrace.engine.documents import PdfConversionError
 from doctrace.engine.ports.pdf_converter import PdfConversion
 

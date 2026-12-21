@@ -1,8 +1,8 @@
-"""Engine settings: offline models, parsing and chunking limits, and where chunks are indexed."""
+"""Engine settings: offline models, parsing and chunking limits, guardrails, and the index."""
 
 from pathlib import Path
 
-from pydantic import HttpUrl, PositiveFloat, PositiveInt, SecretStr
+from pydantic import Field, HttpUrl, PositiveFloat, PositiveInt, SecretStr
 
 from doctrace.core.settings import CoreSettings
 
@@ -16,6 +16,11 @@ class EngineSettings(CoreSettings):
     chunk_max_tokens: PositiveInt = 512
     parse_timeout_seconds: PositiveFloat = 300
     parse_threads: PositiveInt = 4
+    injection_model_repo: str = "protectai/deberta-v3-base-prompt-injection-v2"
+    injection_model_revision: str = "90c9989b1a342275dd0d1a95aad283c04e075671"
+    injection_label: str = "INJECTION"
+    injection_score_threshold: float = Field(default=0.92, ge=0, le=1)
+    pii_score_threshold: float = Field(default=0.4, ge=0, le=1)
 
     @property
     def docling_models_dir(self) -> Path:
@@ -24,6 +29,10 @@ class EngineSettings(CoreSettings):
     @property
     def tokenizer_dir(self) -> Path:
         return self.models_dir / "tokenizer"
+
+    @property
+    def injection_model_dir(self) -> Path:
+        return self.models_dir / "injection-classifier"
 
 
 class IndexingSettings(EngineSettings):

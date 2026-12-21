@@ -1,0 +1,20 @@
+[project]
+name = "doctrace-api"
+version = "0.1.0"
+description = "doctrace HTTP API: ingestion, chat and evaluation endpoints."
+requires-python = ">=3.14,<3.15"
+license = "MIT"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "doctrace-core",
+    "fastapi==0.168.3",
+    "opentelemetry-instrumentation-fastapi==0.67b2",
+    "uvicorn==0.58.0",
+]
+
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+doctrace-core = { workspace = true }

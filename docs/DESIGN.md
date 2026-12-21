@@ -196,6 +196,11 @@ event with citations + inspector payload) · `GET /conversations/{id}` ·
   on client-side sparse vectors: Qdrant computes the real average document length
   from the data, there is no model to keep offline and nothing extra to embed or
   store, and a hybrid query still fuses it with the dense prefetch through RRF.
+- **Routing errs towards searching.** Under doubt the router picks `document_question`:
+  a false refusal is worse than one wasted retrieval, and the relevance gate catches
+  questions the documents don't cover.
+- **One `num_ctx` for every chat call** (`DOCTRACE_LLM_CONTEXT_TOKENS`), so Ollama
+  never reloads the model between the two hot-path calls.
 
 ## Left to the builder
 

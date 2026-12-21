@@ -85,8 +85,8 @@ Each step below is a stage module and an OpenTelemetry span.
    - 2–3 expansion queries
    Chit-chat answers briefly without retrieval; out-of-scope refuses.
 3. **Hybrid retrieval:** for each query, dense + BM25 prefetch (top 20 each),
-   pre-filtered by the selected document(s), fused with RRF in Qdrant; merge
-   results across queries.
+   pre-filtered by the selected documents' indexed versions, fused with RRF in
+   Qdrant; merge results across queries (summed RRF scores, top 30).
 4. **Post-retrieval:** dedup by chunk id and near-duplicate text; cross-encoder
    rerank (bge-reranker-v2-m3) → keep top 5; drop chunks below a relevance
    threshold; compress by trimming each chunk to the sentences relevant to the
@@ -201,6 +201,10 @@ event with citations + inspector payload) · `GET /conversations/{id}` ·
   questions the documents don't cover.
 - **One `num_ctx` for every chat call** (`DOCTRACE_LLM_CONTEXT_TOKENS`), so Ollama
   never reloads the model between the two hot-path calls.
+- **Retrieval returns all three lists, not just the fused one.** For every query, one
+  batched Qdrant request returns the dense, BM25 and RRF-fused hits (RRF `k = 60`), so
+  the inspector shows what each search found and how fusion ranked it. Merging across
+  queries sums each chunk's fused scores, which is RRF over every list of every query.
 
 ## Left to the builder
 

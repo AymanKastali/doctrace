@@ -17,3 +17,6 @@ __pycache__/
 .coverage
 htmlcov/
 dist/
+
+# Model artifacts downloaded by `make models`
+models/

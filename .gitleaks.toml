@@ -1,0 +1,8 @@
+# Default gitleaks rules, plus the project's known false positives.
+[extend]
+useDefault = true
+
+[[allowlists]]
+targetRules = ["generic-api-key"]
+description = "Pinned Hugging Face commit of the embedding tokenizer (public, not a secret)"
+regexes = ['''^97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3$''']

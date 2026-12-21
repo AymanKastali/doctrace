@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format lint typecheck imports test test-integration audit secrets check run-api run-ui migrate migration up up-cpu down logs
+.PHONY: help install format lint typecheck imports test test-integration models audit secrets check run-api run-ui migrate migration up up-cpu down logs
 
 help: ## List every target
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -29,9 +29,11 @@ imports: ## Check the architecture contracts (import-linter)
 test: ## Run unit tests with coverage
 	uv run pytest --cov
 
+# The CPU-only Torch builds carry a `+cpu` local tag PyPI doesn't know; audit them as the release they build.
 audit: ## Scan locked dependencies for known vulnerabilities
 	@tmp=$$(mktemp) && trap 'rm -f "$$tmp"' EXIT && \
 	uv export --frozen --all-packages --all-groups --no-emit-workspace --format requirements.txt -o "$$tmp" --quiet && \
+	sed -i -E 's/^(torch(vision)?==[0-9.]+)\+cpu/\1/' "$$tmp" && \
 	uv run pip-audit --strict --disable-pip --require-hashes -r "$$tmp"
 
 secrets: ## Scan the whole git history for secrets (gitleaks)
@@ -39,8 +41,11 @@ secrets: ## Scan the whole git history for secrets (gitleaks)
 
 check: lint typecheck imports test audit secrets ## Everything the pre-push hook runs (no fixers)
 
-test-integration: ## Run integration tests (needs docker compose up)
-	uv run pytest -m integration
+test-integration: ## Run integration and model tests (needs make up and make models)
+	uv run pytest -m "integration or models"
+
+models: ## Download Docling models and the embedding tokenizer once (needed for the models tests)
+	uv run python -m doctrace_engine.adapters.docling.download
 
 run-api: ## Run the API locally with auto-reload on http://127.0.0.1:8000
 	uv run uvicorn doctrace_api.app:create_app --factory --reload --host 127.0.0.1 --port 8000

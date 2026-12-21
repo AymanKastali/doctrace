@@ -6,6 +6,15 @@ required-version = "==0.14.0"
 [tool.uv.workspace]
 members = ["packages/*"]
 
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }       # GPU is reserved for Ollama (STACK "VRAM budget")
+torchvision = { index = "pytorch-cpu" }
+
 [tool.ruff]
 target-version = "py314"
 line-length = 100
@@ -24,7 +33,15 @@ ignore = [
 strict-checking = true # A005 also covers nested modules: none may shadow the stdlib
 
 [tool.ruff.lint.isort]
-known-first-party = ["doctrace_core", "doctrace_api", "doctrace_ui"]
+known-first-party = ["doctrace_core", "doctrace_engine", "doctrace_api", "doctrace_ui"]
+
+[tool.ruff.lint.flake8-type-checking]
+# Pydantic resolves field annotations at runtime, so their imports must stay runtime imports.
+runtime-evaluated-base-classes = [
+    "pydantic.BaseModel",
+    "doctrace_core.settings.CoreSettings",
+    "doctrace_engine.frozen_model.FrozenModel",
+]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -46,16 +63,28 @@ include = ["packages"]
 
 [tool.pytest]
 testpaths = ["packages"]
-addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib", "-m", "not integration"]
-markers = ["integration: needs docker compose services"]
+pythonpath = ["packages/engine/tests"] # test-only helpers (document_builder)
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+    "-m",
+    "not integration and not models",
+]
+markers = [
+    "integration: needs docker compose services",
+    "models: needs model artifacts from make models",
+]
 filterwarnings = ["error"]
 
 [tool.coverage.run]
 # Paths, not package names: Streamlit's AppTest runs the UI script by file, never importing doctrace_ui.
-source = ["packages/core/src", "packages/api/src", "packages/ui/src"]
+source = ["packages/core/src", "packages/engine/src", "packages/api/src", "packages/ui/src"]
 branch = true
-# Runs only against Postgres; covered by the integration tests.
-omit = ["*/persistence/migrations/*"]
+omit = [
+    "*/persistence/migrations/*", # Runs only against Postgres; covered by the integration tests.
+    "*/adapters/docling/*",       # Needs downloaded models; covered by the models-marked tests.
+]
 
 [tool.coverage.report]
 fail_under = 90
@@ -87,6 +116,7 @@ dev = [
     "pre-commit==4.7.0",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
+    "reportlab==5.1.3",
     "ruff==0.17.8",
     "shellcheck-py==0.12.0.1",
     "ty==1.5.0",
@@ -94,7 +124,7 @@ dev = [
 
 # Architecture contracts; see docs/superpowers/specs/2026-12-21-foundation-design.md.
 [tool.importlinter]
-root_packages = ["doctrace_core", "doctrace_api", "doctrace_ui"]
+root_packages = ["doctrace_core", "doctrace_engine", "doctrace_api", "doctrace_ui"]
 include_external_packages = true # lets contracts name third-party packages (sqlalchemy, alembic)
 
 [[tool.importlinter.contracts]]
@@ -111,9 +141,16 @@ forbidden_modules = ["doctrace_api", "doctrace_ui"]
 broken_contract_guidance = "Core is shared plumbing; move app-specific code into the app that needs it."
 
 [[tool.importlinter.contracts]]
+name = "Engine imports no app"
+type = "forbidden"
+source_modules = ["doctrace_engine"]
+forbidden_modules = ["doctrace_api", "doctrace_ui"]
+broken_contract_guidance = "The engine is the RAG pipeline; apps call it, never the other way round."
+
+[[tool.importlinter.contracts]]
 name = "No import cycles"
 type = "acyclic_siblings"
-ancestors = ["doctrace_core", "doctrace_api", "doctrace_ui"]
+ancestors = ["doctrace_core", "doctrace_engine", "doctrace_api", "doctrace_ui"]
 broken_contract_guidance = "Move the shared piece into a module both sides can import, below them."
 
 [[tool.importlinter.contracts]]
@@ -122,3 +159,27 @@ type = "protected"
 protected_modules = ["sqlalchemy", "alembic"]
 allowed_importers = ["doctrace_api.persistence", "doctrace_api.readiness"]
 broken_contract_guidance = "Query the database from doctrace_api.persistence (the readiness check alone may use the engine directly); other modules receive what it returns."
+
+[[tool.importlinter.contracts]]
+name = "Engine layers"
+type = "layers"
+containers = ["doctrace_engine"]
+layers = ["adapters", "stages", "documents", "ports"]
+broken_contract_guidance = "Higher layers may import lower ones, never the reverse: stages never import adapters; documents and ports never import stages."
+
+[[tool.importlinter.contracts]]
+name = "Stages are independent"
+type = "independence"
+modules = [
+    "doctrace_engine.stages.parsing",
+    "doctrace_engine.stages.normalization",
+    "doctrace_engine.stages.chunking",
+]
+broken_contract_guidance = "Stages hand over through doctrace_engine.documents, never by importing each other."
+
+[[tool.importlinter.contracts]]
+name = "Docling stays in its adapter"
+type = "protected"
+protected_modules = ["docling", "transformers", "huggingface_hub"]
+allowed_importers = ["doctrace_engine.adapters.docling"]
+broken_contract_guidance = "Reach Docling through the PdfConverter port; stages may use docling_core only."

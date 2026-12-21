@@ -15,7 +15,7 @@ chat UI comes second.
 - **Offline at runtime.** No network calls except to compose services. Models are
   pulled once by the init step, never at request time. No cloud LLM APIs.
 - **No RAG frameworks** (LangChain, LlamaIndex, Haystack). Stages are hand-rolled;
-  focused libraries (Docling, fastembed, Presidio, Ragas, qdrant-client) do the work inside them.
+  focused libraries (Docling, Presidio, Ragas, qdrant-client) do the work inside them.
 - **Every pipeline stage is its own module** with typed (Pydantic) input and output,
   one OpenTelemetry span, and unit tests. Its output must be inspectable in the UI.
 - **Every answer cites `[n]` → chunk → filename + page.** No citation-free answers.

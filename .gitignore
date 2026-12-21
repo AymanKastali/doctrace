@@ -20,3 +20,6 @@ dist/
 
 # Model artifacts downloaded by `make models`
 models/
+
+# Archify diagrams (local)
+.archify/

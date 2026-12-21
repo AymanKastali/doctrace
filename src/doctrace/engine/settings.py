@@ -1,8 +1,8 @@
-"""Engine settings: where the offline models live, and how documents are parsed and chunked."""
+"""Engine settings: offline models, parsing and chunking limits, and where chunks are indexed."""
 
 from pathlib import Path
 
-from pydantic import PositiveFloat, PositiveInt
+from pydantic import HttpUrl, PositiveFloat, PositiveInt, SecretStr
 
 from doctrace.core.settings import CoreSettings
 
@@ -24,3 +24,19 @@ class EngineSettings(CoreSettings):
     @property
     def tokenizer_dir(self) -> Path:
         return self.models_dir / "tokenizer"
+
+
+class IndexingSettings(EngineSettings):
+    """Ollama and Qdrant connections, the embedding model, collection and batch sizes.
+
+    Host defaults use loopback ports.
+    """
+
+    ollama_url: HttpUrl = HttpUrl("http://127.0.0.1:11434")
+    qdrant_url: HttpUrl = HttpUrl("http://127.0.0.1:6333")
+    qdrant_api_key: SecretStr
+    qdrant_collection: str = "chunks"
+    embedding_model: str = "qwen3-embedding:0.6b"
+    embedding_dimensions: PositiveInt = 1024
+    embed_batch_size: PositiveInt = 32
+    upsert_batch_size: PositiveInt = 128

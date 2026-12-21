@@ -63,11 +63,13 @@ scaling · cloud LLM APIs · agents / tool use · fine-tuning.
    `page_end`, `section_path`, `chunk_index`, `content_hash`.
 6. **Incremental update:** re-uploading a changed version of the same filename
    creates a new document version; only chunks whose `content_hash` is new are
-   embedded; stale chunks are deleted. Upserts use deterministic point ids
-   (derived from document + content hash) so retries are idempotent.
-7. **Embed** dense (Qwen3-Embedding-0.6B via Ollama) and sparse (BM25), upsert
-   to Qdrant (named vectors `dense` and `bm25`, payload index on
-   `document_id`). Record status, counts and timings in Postgres.
+   embedded (an unchanged chunk reuses the previous version's vector, matched by
+   hash); the previous version's points are deleted after the cutover. Every point
+   is tagged with its `version_id`, and its id is `uuid5(version_id, chunk_index)`,
+   so retries are idempotent.
+7. **Embed** dense (Qwen3-Embedding-0.6B via Ollama) and upsert to Qdrant (named
+   vector `dense`; BM25 full-text index on `embedding_text`; UUID payload indexes on
+   `document_id` and `version_id`). Record status, counts and timings in Postgres.
 
 ### Chat (question → cited answer)
 
@@ -177,8 +179,8 @@ event with citations + inspector payload) · `GET /conversations/{id}` ·
   `GUARD_INJECTION_MODEL` swaps in an ungated classifier if access isn't granted.
   The init step fails with a clear message, never silently, if the download fails.
 - **Multi-document chat is in scope.** A conversation is scoped to one or more
-  selected documents (the Qdrant `document_id` filter); each source shows its
-  filename + pages.
+  selected documents (a Qdrant filter on their indexed `version_id`s, so readers
+  never see a half-written version); each source shows its filename + pages.
 - **Citations survive re-indexing.** Each persisted turn snapshots its cited
   chunk text, filename and pages in Postgres, so old conversations still resolve
   after a document is updated or deleted.
@@ -187,9 +189,10 @@ event with citations + inspector payload) · `GET /conversations/{id}` ·
   runs right after the stream ends and updates the inspector (answer appears
   first, verdict a moment later). Target: first token < 5 s, full answer < 20 s
   on the author's laptop. Ragas judging happens only in offline eval.
-- **BM25 vectors come from fastembed (`Qdrant/bm25`).** Qdrant doesn't tokenize;
-  fastembed produces the sparse vectors client-side and Qdrant applies IDF. This
-  adds fastembed to the stack.
+- **BM25 runs on Qdrant's full-text index** (`scoring: bm25`, Qdrant v1.20+), not
+  on client-side sparse vectors: Qdrant computes the real average document length
+  from the data, there is no model to keep offline and nothing extra to embed or
+  store, and a hybrid query still fuses it with the dense prefetch through RRF.
 
 ## Left to the builder
 

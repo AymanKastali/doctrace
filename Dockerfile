@@ -19,9 +19,11 @@ FROM builder AS app-builder
 ARG APP
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project --extra "${APP}"
-# Only the package root, core and this app: an image never ships another app's code.
+# Only the package root, core, the engine and this app: an image never ships another app's code.
+# The API's settings extend the engine's; the engine's own libraries come with their extra.
 COPY src/doctrace/__init__.py src/doctrace/py.typed src/doctrace/
 COPY src/doctrace/core src/doctrace/core
+COPY src/doctrace/engine src/doctrace/engine
 COPY src/doctrace/${APP} src/doctrace/${APP}
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --extra "${APP}"

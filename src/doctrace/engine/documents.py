@@ -33,6 +33,10 @@ class ChunkWithoutPageError(DocumentProcessingError):
         super().__init__("chunk has no page provenance, so it cannot be cited")
 
 
+class IndexingError(DocumentProcessingError):
+    """Chunks could not be embedded or stored; the message names the failing step."""
+
+
 class PageCoverage(FrozenModel):
     """Which of the document's pages hold usable body text."""
 

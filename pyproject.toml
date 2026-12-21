@@ -237,6 +237,7 @@ modules = [
     "doctrace.engine.stages.indexing",
     "doctrace.engine.stages.injection_check",
     "doctrace.engine.stages.pii_detection",
+    "doctrace.engine.stages.query_transformation",
 ]
 broken_contract_guidance = "Stages hand over through doctrace.engine.documents, never by importing each other."
 
@@ -259,7 +260,7 @@ name = "Ollama stays in its adapter"
 type = "protected"
 protected_modules = ["ollama"]
 allowed_importers = ["doctrace.engine.adapters.ollama"]
-broken_contract_guidance = "Reach it through the DenseEmbedder port."
+broken_contract_guidance = "Reach it through the DenseEmbedder or StructuredLanguageModel port."
 
 [[tool.importlinter.contracts]]
 name = "Presidio stays in its adapter"

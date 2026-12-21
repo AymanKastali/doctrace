@@ -4,9 +4,9 @@ from contextlib import contextmanager
 from itertools import batched
 from typing import TYPE_CHECKING
 
-import httpx
 import ollama
 
+from doctrace.engine.adapters.ollama.client_errors import REJECTED_ERRORS, UNREACHABLE_ERRORS
 from doctrace.engine.documents import IndexingError, ServiceUnavailableError
 
 if TYPE_CHECKING:
@@ -14,11 +14,6 @@ if TYPE_CHECKING:
 
     from doctrace.engine.ports.embedder import DenseVector
     from doctrace.engine.settings import IndexingSettings
-
-# The client converts only HTTP status and connect errors; other transport failures
-# (a dropped connection mid-request, a timeout) reach us as raw httpx errors.
-UNREACHABLE_ERRORS = (ConnectionError, httpx.TransportError)
-REJECTED_ERRORS = (ollama.ResponseError, ollama.RequestError)
 
 
 @contextmanager

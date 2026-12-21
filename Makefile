@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install format lint typecheck imports test test-integration audit secrets check run-api run-ui up up-cpu down logs
+.PHONY: help install format lint typecheck imports test test-integration audit secrets check run-api run-ui migrate migration up up-cpu down logs
 
 help: ## List every target
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
@@ -47,6 +47,13 @@ run-api: ## Run the API locally with auto-reload on http://127.0.0.1:8000
 
 run-ui: ## Run the Streamlit UI locally on http://127.0.0.1:8501 (usage stats off: offline rule)
 	uv run streamlit run packages/ui/src/doctrace_ui/app.py --browser.gatherUsageStats false --server.headless true --server.address 127.0.0.1
+
+migrate: ## Upgrade the app database to the newest migration (no-op at head)
+	uv run python -m doctrace_api.persistence.migrate
+
+migration: ## Autogenerate a migration from the models; review it before it lands (message="...")
+	@test -n "$(message)" || { echo 'usage: make migration message="add turns verdict"' >&2; exit 1; }
+	uv run alembic revision --autogenerate -m "$(message)"
 
 up: ## Build and start the stack on the GPU; returns once every service is healthy
 	docker compose up -d --build --wait

@@ -5,6 +5,20 @@ x-hardening: &hardening
   security_opt: [no-new-privileges:true]
   cap_drop: [ALL]
 
+# The API image; `migrate` runs it too. Same tag for both, so compose never tries to pull it.
+x-api-build: &api-build
+  build:
+    context: .
+    dockerfile: packages/api/Dockerfile
+  image: doctrace-api:local
+
+# Where the app database is; shared by `migrate` and `api`.
+x-postgres-env: &postgres-env
+  DOCTRACE_POSTGRES_HOST: postgres
+  DOCTRACE_POSTGRES_PORT: 5432
+  DOCTRACE_POSTGRES_USER: ${DOCTRACE_POSTGRES_USER:?set it in .env}
+  DOCTRACE_POSTGRES_DB: ${DOCTRACE_POSTGRES_DB:?set it in .env}
+
 x-ollama-image: &ollama-image ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
 
 services:
@@ -100,20 +114,30 @@ services:
       ollama:
         condition: service_healthy
 
-  api:
-    build:
-      context: .
-      dockerfile: packages/api/Dockerfile
-    image: doctrace-api:local
-    restart: unless-stopped
-    <<: *hardening
+  # One-shot: upgrades the app database to head, then exits; the only process that migrates.
+  migrate:
+    <<: [*api-build, *hardening]
+    command: [python, -m, doctrace_api.persistence.migrate]
+    restart: "no"
     environment:
+      <<: *postgres-env
+    # Only the Postgres secret: the migration job never sees the Qdrant key.
+    secrets:
+      - source: postgres_password
+        target: doctrace_postgres_password
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: [*api-build, *hardening]
+    restart: unless-stopped
+    environment:
+      <<: *postgres-env
       DOCTRACE_OLLAMA_URL: http://ollama:11434
       DOCTRACE_QDRANT_URL: http://qdrant:6333
-      DOCTRACE_POSTGRES_HOST: postgres
-      DOCTRACE_POSTGRES_PORT: 5432
-      DOCTRACE_POSTGRES_USER: ${DOCTRACE_POSTGRES_USER:?set it in .env}
-      DOCTRACE_POSTGRES_DB: ${DOCTRACE_POSTGRES_DB:?set it in .env}
       DOCTRACE_HEALTH_TIMEOUT_SECONDS: ${DOCTRACE_HEALTH_TIMEOUT_SECONDS:?set it in .env}
     # Each target is the setting's env var name: pydantic-settings reads /run/secrets/<that name>.
     secrets:
@@ -129,6 +153,8 @@ services:
       qdrant:
         condition: service_healthy
       ollama-init:
+        condition: service_completed_successfully
+      migrate:
         condition: service_completed_successfully
 
   ui:

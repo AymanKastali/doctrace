@@ -1,0 +1,18 @@
+[project]
+name = "doctrace-ui"
+version = "0.1.0"
+description = "doctrace Streamlit UI: upload, chat and pipeline inspector."
+requires-python = ">=3.14,<3.15"
+license = "MIT"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "doctrace-core",
+    "streamlit==1.68.0",
+]
+
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+doctrace-core = { workspace = true }

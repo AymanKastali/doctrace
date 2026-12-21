@@ -1,0 +1,92 @@
+# Virtual workspace root: shared tool config and the dev dependency group, no package of its own.
+
+[tool.uv]
+required-version = "==0.14.0"
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+extend-exclude = ["docs"] # plan and spec snippets are illustrations, not code
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812", # conflicts with the formatter
+    "ISC001", # conflicts with the formatter
+    "D1",     # docstrings are not required on every public module, class and function
+    "CPY001", # no per-file copyright headers; the repository carries the licence
+]
+
+[tool.ruff.lint.flake8-builtins]
+strict-checking = true # A005 also covers nested modules: none may shadow the stdlib
+
+[tool.ruff.lint.isort]
+known-first-party = ["doctrace_core", "doctrace_api", "doctrace_ui"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = [
+    "S101",    # pytest asserts
+    "PLR2004", # literal values are the point of a test
+    "D",       # tests are named, not documented
+    "INP001",  # tests dirs have no __init__.py (pytest --import-mode=importlib)
+    "TC",      # tests import pytest types at runtime; deferring them buys nothing
+]
+
+[tool.ty.src]
+include = ["packages"]
+
+[tool.pytest]
+testpaths = ["packages"]
+addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib", "-m", "not integration"]
+markers = ["integration: needs docker compose services"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+# Paths, not package names: Streamlit's AppTest runs the UI script by file, never importing doctrace_ui.
+source = ["packages/core/src", "packages/api/src", "packages/ui/src"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+
+[dependency-groups]
+dev = [
+    "httpx2==2.18.1",
+    "import-linter==2.18",
+    "pip-audit==2.10.1",
+    "pre-commit==4.7.0",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.8",
+    "ty==1.5.0",
+]
+
+# Architecture contracts; see docs/superpowers/specs/2026-12-21-foundation-design.md.
+[tool.importlinter]
+root_packages = ["doctrace_core", "doctrace_api", "doctrace_ui"]
+
+[[tool.importlinter.contracts]]
+name = "Apps never import each other"
+type = "independence"
+modules = ["doctrace_api", "doctrace_ui"]
+broken_contract_guidance = "Shared code belongs in doctrace_core; the UI reaches the API over HTTP only."
+
+[[tool.importlinter.contracts]]
+name = "Core imports no app"
+type = "forbidden"
+source_modules = ["doctrace_core"]
+forbidden_modules = ["doctrace_api", "doctrace_ui"]
+broken_contract_guidance = "Core is shared plumbing; move app-specific code into the app that needs it."
+
+[[tool.importlinter.contracts]]
+name = "No import cycles"
+type = "acyclic_siblings"
+ancestors = ["doctrace_core", "doctrace_api", "doctrace_ui"]
+broken_contract_guidance = "Move the shared piece into a module both sides can import, below them."

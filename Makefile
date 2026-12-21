@@ -1,0 +1,45 @@
+.DEFAULT_GOAL := help
+.PHONY: help install format lint typecheck imports test test-integration audit secrets check run-api run-ui
+
+help: ## List every target
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
+
+install: ## Install all packages and dev tools from the lockfile
+	uv sync --locked --all-packages
+	uv run pre-commit install
+
+format: ## Format and auto-fix lint findings
+	uv run ruff format .
+	uv run ruff check --fix .
+
+lint: ## Check formatting and lint rules (no fixes)
+	uv run ruff format --check .
+	uv run ruff check .
+
+typecheck: ## Type-check all packages and tests
+	uv run ty check
+
+imports: ## Check the architecture contracts (import-linter)
+	uv run lint-imports
+
+test: ## Run unit tests with coverage
+	uv run pytest --cov
+
+audit: ## Scan locked dependencies for known vulnerabilities
+	@tmp=$$(mktemp) && trap 'rm -f "$$tmp"' EXIT && \
+	uv export --frozen --all-packages --all-groups --no-emit-workspace --format requirements.txt -o "$$tmp" --quiet && \
+	uv run pip-audit --strict --disable-pip --require-hashes -r "$$tmp"
+
+secrets: ## Scan the whole git history for secrets (gitleaks)
+	uv run pre-commit run gitleaks-history --hook-stage manual
+
+check: lint typecheck imports test audit secrets ## Everything the pre-push hook runs (no fixers)
+
+test-integration: ## Run integration tests (needs docker compose up)
+	uv run pytest -m integration
+
+run-api: ## Run the API locally with auto-reload on http://127.0.0.1:8000
+	uv run uvicorn doctrace_api.app:create_app --factory --reload --host 127.0.0.1 --port 8000
+
+run-ui: ## Run the Streamlit UI locally on http://127.0.0.1:8501 (usage stats off: offline rule)
+	uv run streamlit run packages/ui/src/doctrace_ui/app.py --browser.gatherUsageStats false --server.headless true --server.address 127.0.0.1

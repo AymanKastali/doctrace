@@ -1,4 +1,6 @@
 import json
+import time
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,32 +11,64 @@ from opentelemetry.trace import SpanKind
 
 from doctrace_api import app as app_module
 from doctrace_api.app import create_app
+from doctrace_api.readiness.probe import DependencyCheck, DependencyUnavailableError
+from doctrace_api.settings import ApiSettings
 from doctrace_core.settings import CoreSettings
 
+UNREACHABLE_URL = "http://127.0.0.1:1"
 
-def test_health_returns_ok() -> None:
-    client = TestClient(create_app(CoreSettings(_env_file=None), TracerProvider()))
-    response = client.get("/health")
+
+class OkCheck:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def check(self) -> None:
+        return None
+
+
+class FailingCheck:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def check(self) -> None:
+        msg = "HTTP 503"
+        raise DependencyUnavailableError(msg)
+
+
+def _settings(**overrides: Any) -> ApiSettings:  # noqa: ANN401 - forwarded to ApiSettings
+    return ApiSettings(
+        _env_file=None, qdrant_api_key="test-key", postgres_password="test-pw", **overrides
+    )
+
+
+def _all_ok_checks() -> list[DependencyCheck]:
+    return [OkCheck("ollama"), OkCheck("qdrant"), OkCheck("postgres")]
+
+
+def test_live_returns_ok() -> None:
+    app = create_app(_settings(), TracerProvider(), _all_ok_checks())
+    with TestClient(app) as client:
+        response = client.get("/health/live")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
-def test_health_emits_one_server_span_matching_the_log(
+def test_live_emits_one_server_span_matching_the_log(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
-    settings = CoreSettings(_env_file=None, log_format="json")
 
-    TestClient(create_app(settings, provider)).get("/health")
+    with TestClient(create_app(_settings(log_format="json"), provider, [])) as client:
+        client.get("/health/live")
 
     server_spans = [s for s in exporter.get_finished_spans() if s.kind is SpanKind.SERVER]
     assert len(server_spans) == 1
     [server_span] = server_spans
     assert server_span.context is not None
     logged = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    health = next(record for record in logged if record["event"] == "health_checked")
+    health = next(record for record in logged if record["event"] == "liveness_checked")
     assert health["trace_id"] == format(server_span.context.trace_id, "032x")
 
 
@@ -50,7 +84,51 @@ def test_without_a_provider_the_app_configures_observability(
 
     monkeypatch.setattr(app_module, "configure_observability", fake_configure_observability)
 
-    client = TestClient(app_module.create_app(CoreSettings(_env_file=None)))
-
-    assert client.get("/health").status_code == 200
+    with TestClient(app_module.create_app(_settings(), readiness_checks=[])) as client:
+        assert client.get("/health/live").status_code == 200
     assert service_names == ["doctrace-api"]
+
+
+def test_ready_all_ok() -> None:
+    with TestClient(create_app(_settings(), TracerProvider(), _all_ok_checks())) as client:
+        response = client.get("/health/ready")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert set(body["dependencies"]) == {"ollama", "qdrant", "postgres"}
+
+
+def test_ready_one_down_returns_503() -> None:
+    checks = [OkCheck("ollama"), FailingCheck("qdrant"), OkCheck("postgres")]
+    with TestClient(create_app(_settings(), TracerProvider(), checks)) as client:
+        response = client.get("/health/ready")
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["status"] == "unavailable"
+    assert body["dependencies"]["qdrant"]["error"] == "HTTP 503"
+
+
+def test_ready_with_real_wiring_and_nothing_running() -> None:
+    settings = _settings(
+        ollama_url=UNREACHABLE_URL,
+        qdrant_url=UNREACHABLE_URL,
+        postgres_port=1,
+        health_timeout_seconds=1.0,
+    )
+    with TestClient(create_app(settings, TracerProvider())) as client:
+        started = time.perf_counter()
+        response = client.get("/health/ready")
+        elapsed_seconds = time.perf_counter() - started
+
+    assert response.status_code == 503
+    dependencies = response.json()["dependencies"]
+    assert set(dependencies) == {"ollama", "qdrant", "postgres"}
+    assert all(d["status"] == "unavailable" for d in dependencies.values())
+    assert elapsed_seconds < 2
+
+
+def test_old_health_path_is_gone() -> None:
+    with TestClient(create_app(_settings(), TracerProvider(), [])) as client:
+        assert client.get("/health").status_code == 404

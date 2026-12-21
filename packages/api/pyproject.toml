@@ -8,7 +8,9 @@ classifiers = ["Private :: Do Not Upload"]
 dependencies = [
     "doctrace-core",
     "fastapi==0.168.3",
+    "httpx2==2.18.1",
     "opentelemetry-instrumentation-fastapi==0.67b2",
+    "psycopg[binary]==3.3.10",
     "uvicorn==0.58.0",
 ]
 

@@ -131,7 +131,7 @@ click. Citation numbers in the answer must match the sources list.
 `POST /documents` · `GET /documents` · `GET /documents/{id}` ·
 `DELETE /documents/{id}` · `POST /chat` (SSE stream: token events, then a final
 event with citations + inspector payload) · `GET /conversations/{id}` ·
-`GET /health` (checks Ollama, Qdrant, Postgres) · `POST /eval/runs` ·
+`GET /health/live` · `GET /health/ready` (checks Ollama, Qdrant, Postgres) · `POST /eval/runs` ·
 `GET /eval/runs/{id}`.
 
 ## Evaluation & observability

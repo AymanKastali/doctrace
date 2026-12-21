@@ -19,7 +19,7 @@ model download · runs on the author's laptop (i7-13620H, 30 GB RAM, RTX 4070 La
 | `api` | custom (Python, uv) | FastAPI: ingestion, chat (streaming), eval endpoints |
 | `ui` | custom (Python, uv) | Streamlit: upload, chat with citations, per-answer pipeline inspector |
 | `ollama` | `ollama/ollama:0.40.25` (GPU via NVIDIA Container Toolkit; `compose.cpu.yaml` for CPU only) | LLM and embedding inference |
-| `qdrant` | `qdrant/qdrant:v1.20.4-unprivileged` | Dense + sparse (BM25) vectors, hybrid search, payload filters |
+| `qdrant` | `qdrant/qdrant:v1.20.4-unprivileged` | Dense vectors + BM25 full-text index, hybrid search, payload filters |
 | `postgres` | `postgres:18.7-trixie` | App data (documents, ingestion status, conversations) in database `app`; Langfuse metadata in database `langfuse` |
 | `langfuse` | `langfuse/langfuse` + worker, ClickHouse, Redis, MinIO (shares `postgres`) | Tracing, latency/token/cost, eval scores |
 
@@ -30,7 +30,7 @@ model download · runs on the author's laptop (i7-13620H, 30 GB RAM, RTX 4070 La
 | Preprocessing | Docling (OCR disabled) + text normalization (Unicode NFKC, de-hyphenation, header/footer removal) | Self-hosted RAG default in 2026; preserves headings, tables, page numbers | pymupdf4llm (faster, flatter output, AGPL) |
 | Chunking | Docling HybridChunker (structure-aware, tokenizer-aware) with metadata: doc id, page, section path, content hash | Chunks follow document structure; the hash enables incremental re-indexing | Recursive character splitter |
 | Embeddings (dense) | Qwen3-Embedding-0.6B (`qwen3-embedding:0.6b`, q8 ≈ 640 MB) via Ollama | Strong quality, small | EmbeddingGemma, bge-m3 |
-| Sparse / keyword | BM25 sparse vectors computed with fastembed (`Qdrant/bm25`), IDF applied by Qdrant | Native hybrid without a second engine | Postgres FTS / ParadeDB `pg_search` |
+| Sparse / keyword | BM25 on Qdrant's full-text index (`scoring: bm25`, v1.20+), English stemmer + stopwords | Native hybrid without a second engine; Qdrant computes the real corpus statistics, and there is no sparse model to download or vectors to store | fastembed BM25 sparse vectors · Postgres FTS / ParadeDB `pg_search` |
 | Vector DB | Qdrant | Native dense + sparse + RRF fusion + filtering in one query | Postgres + pgvector + ParadeDB (one DB for everything) |
 | Query transformation | LLM-based: history-aware rewrite, multi-query expansion, router (doc question / chit-chat / out-of-scope) | Standard pre-retrieval techniques | HyDE |
 | Hybrid retrieval | Dense + BM25 prefetch → RRF fusion, pre-filtered by document | Covers both semantic and exact-term matches | Weighted score fusion |
@@ -70,9 +70,10 @@ holds settings, logging and tracing; `doctrace.api` and `doctrace.ui` are the ap
 `doctrace.api.persistence` holds the app database's models,
 migrations and engine (an import contract keeps SQLAlchemy and Alembic there, plus the
 readiness check). `doctrace.engine` is the RAG pipeline: `ports` (interfaces such as
-`PdfConverter`), `documents` (what stages hand to each other, and the processing errors),
-`stages` (one package per stage, independent of each other) and `adapters` (the only home of
-Docling, Transformers and the Hugging Face Hub client). Docling's models and the embedding
+`PdfConverter`, `DenseEmbedder`, `VectorIndex`), `documents` (what stages hand to each other,
+and the processing errors), `stages` (one package per stage, independent of each other) and
+`adapters` (the only home of Docling, Transformers, the Hugging Face Hub client, the Ollama
+client and the Qdrant client). Docling's models and the embedding
 tokenizer are downloaded once by `make models` into `models/` and loaded from disk.
 Boundaries and the full target architecture:
 [foundation design](superpowers/specs/2026-12-21-foundation-design.md#target-architecture-all-tasks).

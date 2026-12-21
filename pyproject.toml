@@ -36,6 +36,8 @@ convention = "google"
     "D",       # tests are named, not documented
     "INP001",  # tests dirs have no __init__.py (pytest --import-mode=importlib)
     "TC",      # tests import pytest types at runtime; deferring them buys nothing
+    "S105",    # fake credentials in tests
+    "S106",    # fake credentials in tests
 ]
 
 [tool.ty.src]
@@ -58,13 +60,14 @@ show_missing = true
 
 [dependency-groups]
 dev = [
-    "httpx2==2.18.1",
+    "hadolint-py==2.17.0.0",
     "import-linter==2.18",
     "pip-audit==2.10.1",
     "pre-commit==4.7.0",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "ruff==0.17.8",
+    "shellcheck-py==0.12.0.1",
     "ty==1.5.0",
 ]
 

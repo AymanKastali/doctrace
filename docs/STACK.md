@@ -18,9 +18,9 @@ model download · runs on the author's laptop (i7-13620H, 30 GB RAM, RTX 4070 La
 |---|---|---|
 | `api` | custom (Python, uv) | FastAPI: ingestion, chat (streaming), eval endpoints |
 | `ui` | custom (Python, uv) | Streamlit: upload, chat with citations, per-answer pipeline inspector |
-| `ollama` | `ollama/ollama` (GPU via NVIDIA Container Toolkit) | LLM and embedding inference |
-| `qdrant` | `qdrant/qdrant` | Dense + sparse (BM25) vectors, hybrid search, payload filters |
-| `postgres` | `postgres` | App data (documents, ingestion status, conversations) in database `app`; Langfuse metadata in database `langfuse` |
+| `ollama` | `ollama/ollama:0.40.25` (GPU via NVIDIA Container Toolkit; `compose.cpu.yaml` for CPU only) | LLM and embedding inference |
+| `qdrant` | `qdrant/qdrant:v1.20.4-unprivileged` | Dense + sparse (BM25) vectors, hybrid search, payload filters |
+| `postgres` | `postgres:18.7-trixie` | App data (documents, ingestion status, conversations) in database `app`; Langfuse metadata in database `langfuse` |
 | `langfuse` | `langfuse/langfuse` + worker, ClickHouse, Redis, MinIO (shares `postgres`) | Tracing, latency/token/cost, eval scores |
 
 ## Pipeline, stage by stage
@@ -60,7 +60,7 @@ model download · runs on the author's laptop (i7-13620H, 30 GB RAM, RTX 4070 La
 | Git hooks | pre-commit framework: fast fixers and secret scan on commit; full gate (lint, ty, tests, security) on push |
 | Security scans | ruff `S` rules (flake8-bandit), gitleaks (staged changes on commit, whole history on push), pip-audit (known CVEs in locked deps) |
 | CI | GitHub Actions: lint, type-check, tests, image build — added as the project's last task |
-| Containers | non-root users, healthchecks, named volumes, pinned image tags |
+| Containers | multi-stage uv builds, non-root users, healthchecks, named volumes, images pinned by tag + digest; Dockerfiles linted with hadolint (`hadolint-py`), container shell scripts with ShellCheck (`shellcheck-py`), compose files validated with `docker compose config` |
 
 ## Code layout
 
@@ -89,4 +89,5 @@ Fits, with ~0.8 GB headroom for the KV cache. Verify during planning; if the rai
 ## Notes
 
 - Prompt Guard 2 is gated on Hugging Face: the first download needs an HF token; it runs offline afterwards.
-- Docker shows no NVIDIA runtime yet; GPU passthrough may need `sudo nvidia-ctk runtime configure --runtime=docker`.
+- Docker shows no NVIDIA runtime yet; GPU passthrough may need `sudo nvidia-ctk runtime configure --runtime=docker`. Until then, `make up-cpu`.
+- `qdrant` runs the `-unprivileged` image variant (uid 1000), so it needs no root inside the container.

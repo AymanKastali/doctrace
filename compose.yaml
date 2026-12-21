@@ -1,0 +1,156 @@
+# The whole doctrace runtime. GPU by default; `compose.cpu.yaml` drops the GPU reservation.
+# Every published port is bound to loopback: nothing is reachable from the LAN.
+
+x-hardening: &hardening
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+
+x-ollama-image: &ollama-image ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+
+services:
+  postgres:
+    image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    restart: unless-stopped
+    # No cap_drop: the entrypoint chowns the data directory and switches to the postgres user.
+    security_opt: [no-new-privileges:true]
+    environment:
+      POSTGRES_USER: ${DOCTRACE_POSTGRES_USER:?set it in .env}
+      POSTGRES_DB: ${DOCTRACE_POSTGRES_DB:?set it in .env}
+      POSTGRES_PASSWORD_FILE: /run/secrets/doctrace_postgres_password
+    secrets:
+      - source: postgres_password
+        target: doctrace_postgres_password
+    volumes:
+      # Postgres 18 keeps PGDATA in a versioned subdirectory; mount the parent (image docs).
+      - postgres_data:/var/lib/postgresql
+    ports:
+      # Host side follows the API's host setting, so another local Postgres can keep 5432.
+      - 127.0.0.1:${DOCTRACE_POSTGRES_PORT:?set it in .env}:5432
+    healthcheck:
+      # Over TCP: during first-start init the temporary server listens only on the socket.
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.4-unprivileged@sha256:da8c67842e3d12bf4c553f43187e5777a23eaa73a40ed9014a14f6d7198a048c
+    restart: unless-stopped
+    <<: *hardening
+    entrypoint: [bash, /doctrace/start.sh]
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    secrets:
+      - source: qdrant_api_key
+        target: doctrace_qdrant_api_key
+    volumes:
+      - ./docker/qdrant/start.sh:/doctrace/start.sh:ro
+      - qdrant_data:/qdrant/storage
+    ports:
+      - 127.0.0.1:6333:6333
+    healthcheck:
+      # No curl or wget in the image: a raw HTTP request over bash's /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf "GET /readyz HTTP/1.0\r\n\r\n" >&3 && head -n 1 <&3 | grep -q " 200 "'
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  ollama:
+    image: *ollama-image
+    restart: unless-stopped
+    # Runs as root: the official image has no non-root user. Mitigated by
+    # cap_drop, no-new-privileges and the loopback-only port.
+    <<: *hardening
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - 127.0.0.1:11434:11434
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: [CMD, ollama, list]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  ollama-init:
+    image: *ollama-image
+    restart: "no"
+    <<: *hardening
+    entrypoint: [sh, /doctrace/pull-models.sh]
+    environment:
+      OLLAMA_HOST: ollama:11434
+      DOCTRACE_LLM_MODEL: ${DOCTRACE_LLM_MODEL:?set it in .env}
+      DOCTRACE_EMBEDDING_MODEL: ${DOCTRACE_EMBEDDING_MODEL:?set it in .env}
+    volumes:
+      - ./docker/ollama/pull-models.sh:/doctrace/pull-models.sh:ro
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: packages/api/Dockerfile
+    image: doctrace-api:local
+    restart: unless-stopped
+    <<: *hardening
+    environment:
+      DOCTRACE_OLLAMA_URL: http://ollama:11434
+      DOCTRACE_QDRANT_URL: http://qdrant:6333
+      DOCTRACE_POSTGRES_HOST: postgres
+      DOCTRACE_POSTGRES_PORT: 5432
+      DOCTRACE_POSTGRES_USER: ${DOCTRACE_POSTGRES_USER:?set it in .env}
+      DOCTRACE_POSTGRES_DB: ${DOCTRACE_POSTGRES_DB:?set it in .env}
+      DOCTRACE_HEALTH_TIMEOUT_SECONDS: ${DOCTRACE_HEALTH_TIMEOUT_SECONDS:?set it in .env}
+    # Each target is the setting's env var name: pydantic-settings reads /run/secrets/<that name>.
+    secrets:
+      - source: postgres_password
+        target: doctrace_postgres_password
+      - source: qdrant_api_key
+        target: doctrace_qdrant_api_key
+    ports:
+      - 127.0.0.1:8000:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+
+  ui:
+    build:
+      context: .
+      dockerfile: packages/ui/Dockerfile
+    image: doctrace-ui:local
+    restart: unless-stopped
+    <<: *hardening
+    ports:
+      - 127.0.0.1:8501:8501
+    depends_on:
+      api:
+        condition: service_healthy
+
+secrets:
+  postgres_password:
+    environment: DOCTRACE_POSTGRES_PASSWORD
+  qdrant_api_key:
+    environment: DOCTRACE_QDRANT_API_KEY
+
+volumes:
+  postgres_data:
+  qdrant_data:
+  ollama_models:

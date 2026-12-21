@@ -56,6 +56,13 @@ class IndexingSettings(OllamaSettings):
     upsert_batch_size: PositiveInt = 128
 
 
+class RetrievalSettings(IndexingSettings):
+    """How many hits each search returns, and how many merged chunks go on to post-retrieval."""
+
+    retrieval_prefetch_limit: PositiveInt = 20
+    retrieval_candidate_limit: PositiveInt = 30
+
+
 class ChatSettings(OllamaSettings):
     """The chat model, its context window and timeout, and how much history a question sees."""
 

@@ -4,10 +4,9 @@ from typing import Self
 from pydantic import Field, computed_field, model_validator
 
 from doctrace.engine.frozen_model import FrozenModel
-from doctrace.engine.questions import Question
+from doctrace.engine.questions import MAX_EXPANSION_QUERIES, Question
 
 MIN_EXPANSION_QUERIES = 2
-MAX_EXPANSION_QUERIES = 3
 
 
 class Route(StrEnum):

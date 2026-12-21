@@ -1,4 +1,4 @@
-"""The port indexing embeds chunk text through; the Ollama adapter implements it."""
+"""The port indexing embeds chunks and retrieval embeds queries through; Ollama implements it."""
 
 from typing import TYPE_CHECKING, Protocol
 
@@ -17,4 +17,12 @@ class DenseEmbedder(Protocol):
 
     def embed_documents(self, texts: Sequence[str]) -> list[DenseVector]:
         """One vector per text, in the same order; raises `IndexingError` when embedding fails."""
+        ...
+
+    def embed_queries(self, texts: Sequence[str]) -> list[DenseVector]:
+        """One search vector per query, in the same order.
+
+        Raises `RetrievalUnavailableError` when the model server is unreachable and
+        `RetrievalError` when it rejects the request.
+        """
         ...

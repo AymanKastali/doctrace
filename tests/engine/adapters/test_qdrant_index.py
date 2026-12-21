@@ -14,7 +14,7 @@ from qdrant_client.http.exceptions import UnexpectedResponse
 from doctrace.engine.adapters.qdrant.index import (
     DENSE_VECTOR_NAME,
     EMBEDDING_TEXT_FIELD,
-    QdrantVectorIndex,
+    QdrantChunkIndex,
 )
 from doctrace.engine.documents import (
     Chunk,
@@ -22,7 +22,9 @@ from doctrace.engine.documents import (
     IndexingError,
     ServiceUnavailableError,
 )
+from doctrace.engine.ports.search_index import RRF_K, QueryHits, SearchQuery
 from doctrace.engine.ports.vector_index import ChunkPoint
+from doctrace.engine.retrieval_errors import RetrievalError, RetrievalUnavailableError
 from doctrace.engine.settings import IndexingSettings
 from doctrace.engine.stages.indexing.models import IndexInput
 from doctrace.engine.stages.indexing.stage import IndexingStage
@@ -62,8 +64,8 @@ def collection_name(client: QdrantClient) -> Iterator[str]:
 
 def _index(
     client: QdrantClient, collection_name: str, dimensions: int = DIMENSIONS, batch_size: int = 128
-) -> QdrantVectorIndex:
-    index = QdrantVectorIndex(client, collection_name, dimensions, batch_size)
+) -> QdrantChunkIndex:
+    index = QdrantChunkIndex(client, collection_name, dimensions, batch_size)
     index.ensure_collection()
     return index
 
@@ -256,7 +258,7 @@ def test_qdrant_unreachable_is_service_unavailable() -> None:
     closed_port_client = QdrantClient(
         url="http://127.0.0.1:1", api_key="unused", timeout=1, check_compatibility=False
     )
-    index = QdrantVectorIndex(closed_port_client, "unreachable", DIMENSIONS, 128)
+    index = QdrantChunkIndex(closed_port_client, "unreachable", DIMENSIONS, 128)
 
     with pytest.raises(ServiceUnavailableError, match="upsert"):
         index.upsert(_points(DOCUMENT_A, uuid.uuid4(), ["secret text"]))
@@ -272,7 +274,7 @@ class _RejectingClient:
 
 
 def test_qdrant_http_error_is_not_service_unavailable() -> None:
-    index = QdrantVectorIndex(_RejectingClient(), "rejecting", DIMENSIONS, 128)  # ty: ignore[invalid-argument-type]
+    index = QdrantChunkIndex(_RejectingClient(), "rejecting", DIMENSIONS, 128)  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(IndexingError, match="upsert") as raised:
         index.upsert(_points(DOCUMENT_A, uuid.uuid4(), ["secret text"]))
@@ -302,3 +304,187 @@ def test_delete_versions_except_nothing_kept_empties_collection(
 
     assert index.delete_versions_except([]) == 2
     assert client.count(collection_name, exact=True).count == 0
+
+
+def _search_query(text: str, vector_text: str | None = None) -> SearchQuery:
+    """A query whose dense vector equals the stored vector of `vector_text` (default: `text`)."""
+    (dense_vector,) = EMBEDDER.embed_documents([vector_text or text])
+    return SearchQuery(text=text, dense_vector=dense_vector)
+
+
+def _ids(hits: QueryHits) -> dict[str, list[uuid.UUID]]:
+    return {
+        "dense": [hit.chunk_id for hit in hits.dense],
+        "bm25": [hit.chunk_id for hit in hits.bm25],
+        "fused": [hit.chunk_id for hit in hits.fused],
+    }
+
+
+SEARCH_TEXTS = [
+    "the quarterly revenue grew by four percent",
+    "employees joined the company in spring",
+    "the zyxquartz protocol governs data retention",
+]
+
+
+def test_search_returns_only_filtered_versions(client: QdrantClient, collection_name: str) -> None:
+    index = _index(client, collection_name)
+    old_version, new_version, other_document_version = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    index.upsert(_points(DOCUMENT_A, old_version, SEARCH_TEXTS))
+    new_points = _points(DOCUMENT_A, new_version, SEARCH_TEXTS)
+    index.upsert(new_points)
+    index.upsert(_points(DOCUMENT_B, other_document_version, SEARCH_TEXTS))
+
+    (hits,) = index.search([_search_query("revenue employees zyxquartz")], [new_version], 20)
+
+    new_ids = {point.id for point in new_points}
+    for ranked_ids in _ids(hits).values():
+        assert ranked_ids
+        assert set(ranked_ids) <= new_ids
+    assert {chunk.version_id for chunk in hits.chunks.values()} == {new_version}
+
+
+def test_search_spans_several_versions(client: QdrantClient, collection_name: str) -> None:
+    index = _index(client, collection_name)
+    version_a, version_b = uuid.uuid4(), uuid.uuid4()
+    index.upsert(_points(DOCUMENT_A, version_a, SEARCH_TEXTS))
+    index.upsert(_points(DOCUMENT_B, version_b, SEARCH_TEXTS))
+
+    (hits,) = index.search([_search_query("zyxquartz")], [version_a, version_b], 20)
+
+    assert {hits.chunks[hit.chunk_id].document_id for hit in hits.bm25} == {DOCUMENT_A, DOCUMENT_B}
+
+
+def test_returns_one_triple_per_query_in_order(client: QdrantClient, collection_name: str) -> None:
+    index = _index(client, collection_name)
+    version_id = uuid.uuid4()
+    index.upsert(_points(DOCUMENT_A, version_id, SEARCH_TEXTS))
+
+    results = index.search([_search_query("revenue"), _search_query("employees")], [version_id], 20)
+
+    assert [hits.query for hits in results] == ["revenue", "employees"]
+
+
+def test_rare_term_found_by_bm25_and_fused(client: QdrantClient, collection_name: str) -> None:
+    index = _index(client, collection_name)
+    version_id = uuid.uuid4()
+    points = _points(DOCUMENT_A, version_id, SEARCH_TEXTS)
+    index.upsert(points)
+
+    (hits,) = index.search([_search_query("zyxquartz")], [version_id], 20)
+
+    rare_term_chunk_id = points[2].id
+    assert _ids(hits)["bm25"] == [rare_term_chunk_id]
+    assert rare_term_chunk_id in _ids(hits)["fused"]
+
+
+def test_dense_finds_its_vector(client: QdrantClient, collection_name: str) -> None:
+    index = _index(client, collection_name)
+    version_id = uuid.uuid4()
+    points = _points(DOCUMENT_A, version_id, SEARCH_TEXTS)
+    index.upsert(points)
+
+    (hits,) = index.search([_search_query("unrelated", SEARCH_TEXTS[1])], [version_id], 20)
+
+    assert _ids(hits)["dense"][0] == points[1].id
+    assert hits.dense[0].score == pytest.approx(1.0)
+
+
+def test_fused_score_is_rrf_of_both_lists(client: QdrantClient, collection_name: str) -> None:
+    index = _index(client, collection_name)
+    version_id = uuid.uuid4()
+    index.upsert(_points(DOCUMENT_A, version_id, SEARCH_TEXTS))
+
+    (hits,) = index.search([_search_query("revenue zyxquartz", SEARCH_TEXTS[1])], [version_id], 20)
+
+    ranked = _ids(hits)
+    for hit in hits.fused:
+        expected = sum(
+            1 / (RRF_K + ranked[name].index(hit.chunk_id))
+            for name in ("dense", "bm25")
+            if hit.chunk_id in ranked[name]
+        )
+        assert hit.score == pytest.approx(expected)
+
+
+def test_limit_caps_every_list(client: QdrantClient, collection_name: str) -> None:
+    index = _index(client, collection_name)
+    version_id = uuid.uuid4()
+    index.upsert(_points(DOCUMENT_A, version_id, SEARCH_TEXTS))
+
+    (hits,) = index.search([_search_query("the revenue zyxquartz employees")], [version_id], 1)
+
+    assert [len(ranked_ids) for ranked_ids in _ids(hits).values()] == [1, 1, 1]
+
+
+def test_hits_resolve_to_chunks(client: QdrantClient, collection_name: str) -> None:
+    index = _index(client, collection_name)
+    version_id = uuid.uuid4()
+    points = _points(DOCUMENT_A, version_id, SEARCH_TEXTS)
+    index.upsert(points)
+
+    (hits,) = index.search([_search_query("zyxquartz")], [version_id], 20)
+
+    referenced = {chunk_id for ranked_ids in _ids(hits).values() for chunk_id in ranked_ids}
+    assert referenced == set(hits.chunks)
+    rare_term_chunk = hits.chunks[points[2].id]
+    assert rare_term_chunk.filename == "report.pdf"
+    assert (rare_term_chunk.page_start, rare_term_chunk.page_end) == (1, 2)
+    assert rare_term_chunk.text == SEARCH_TEXTS[2]
+    assert rare_term_chunk.chunk_index == 2
+
+
+def test_stopword_only_query_has_empty_bm25(client: QdrantClient, collection_name: str) -> None:
+    index = _index(client, collection_name)
+    version_id = uuid.uuid4()
+    index.upsert(_points(DOCUMENT_A, version_id, SEARCH_TEXTS))
+
+    (hits,) = index.search([_search_query("what is it")], [version_id], 20)
+
+    assert hits.bm25 == []
+    assert _ids(hits)["fused"] == _ids(hits)["dense"]
+
+
+def test_malformed_payload_raises_retrieval_error(
+    client: QdrantClient, collection_name: str
+) -> None:
+    index = _index(client, collection_name)
+    version_id, point_id = uuid.uuid4(), uuid.uuid4()
+    client.upsert(
+        collection_name,
+        points=[
+            models.PointStruct(
+                id=str(point_id),
+                vector={DENSE_VECTOR_NAME: [1.0] * DIMENSIONS},
+                payload={"version_id": str(version_id), "embedding_text": "secret zyxquartz"},
+            )
+        ],
+        wait=True,
+    )
+
+    with pytest.raises(RetrievalError, match=str(point_id)) as raised:
+        index.search([_search_query("zyxquartz")], [version_id], 20)
+
+    assert "secret" not in str(raised.value)
+
+
+def test_missing_collection_raises_retrieval_error(client: QdrantClient) -> None:
+    index = QdrantChunkIndex(client, f"missing_{uuid.uuid4().hex}", DIMENSIONS, 128)
+
+    with pytest.raises(RetrievalError, match="search") as raised:
+        index.search([_search_query("secret text")], [uuid.uuid4()], 20)
+
+    assert not isinstance(raised.value, RetrievalUnavailableError)
+
+
+def test_unreachable_qdrant_raises_unavailable() -> None:
+    closed_port_client = QdrantClient(
+        url="http://127.0.0.1:1", api_key="unused", timeout=1, check_compatibility=False
+    )
+    index = QdrantChunkIndex(closed_port_client, "unreachable", DIMENSIONS, 128)
+
+    with pytest.raises(RetrievalUnavailableError, match="search") as raised:
+        index.search([_search_query("secret text")], [uuid.uuid4()], 20)
+
+    assert "secret" not in str(raised.value)
+    closed_port_client.close()

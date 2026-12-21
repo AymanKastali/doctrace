@@ -20,7 +20,10 @@ dependencies = [
 engine = [
     "docling==2.159.1",
     "docling-core[chunking]==2.110.0",
+    "httpx==0.29.0",
     "huggingface-hub==2.8.0",
+    "ollama==0.6.5",
+    "qdrant-client==1.20.1",
     "transformers==5.27.1",
     # Not imported; direct only so [tool.uv.sources] routes them to the CPU-only index.
     "torch==2.16.0",
@@ -205,8 +208,8 @@ broken_contract_guidance = "Query the database from doctrace.api.persistence (th
 name = "Engine layers"
 type = "layers"
 containers = ["doctrace.engine"]
-layers = ["adapters", "stages", "documents", "ports"]
-broken_contract_guidance = "Higher layers may import lower ones, never the reverse: stages never import adapters; documents and ports never import stages."
+layers = ["adapters", "stages", "ports", "documents"]
+broken_contract_guidance = "Higher layers may import lower ones, never the reverse: stages never import adapters; ports never import stages; documents import none of them."
 
 [[tool.importlinter.contracts]]
 name = "Stages are independent"
@@ -215,6 +218,7 @@ modules = [
     "doctrace.engine.stages.parsing",
     "doctrace.engine.stages.normalization",
     "doctrace.engine.stages.chunking",
+    "doctrace.engine.stages.indexing",
 ]
 broken_contract_guidance = "Stages hand over through doctrace.engine.documents, never by importing each other."
 
@@ -224,3 +228,17 @@ type = "protected"
 protected_modules = ["docling", "transformers", "huggingface_hub"]
 allowed_importers = ["doctrace.engine.adapters.docling"]
 broken_contract_guidance = "Reach Docling through the PdfConverter port; stages may use docling_core only."
+
+[[tool.importlinter.contracts]]
+name = "Qdrant stays in its adapter"
+type = "protected"
+protected_modules = ["qdrant_client"]
+allowed_importers = ["doctrace.engine.adapters.qdrant"]
+broken_contract_guidance = "Reach it through the VectorIndex port."
+
+[[tool.importlinter.contracts]]
+name = "Ollama stays in its adapter"
+type = "protected"
+protected_modules = ["ollama"]
+allowed_importers = ["doctrace.engine.adapters.ollama"]
+broken_contract_guidance = "Reach it through the DenseEmbedder port."

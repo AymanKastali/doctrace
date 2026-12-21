@@ -4,17 +4,24 @@ import hashlib
 import uuid
 from collections.abc import Iterator
 
+import httpx
 import pytest
 from fake_embedder import FakeEmbedder
 from opentelemetry.trace import NoOpTracer
 from qdrant_client import QdrantClient, models
+from qdrant_client.http.exceptions import UnexpectedResponse
 
 from doctrace.engine.adapters.qdrant.index import (
     DENSE_VECTOR_NAME,
     EMBEDDING_TEXT_FIELD,
     QdrantVectorIndex,
 )
-from doctrace.engine.documents import Chunk, ChunkedDocument, IndexingError
+from doctrace.engine.documents import (
+    Chunk,
+    ChunkedDocument,
+    IndexingError,
+    ServiceUnavailableError,
+)
 from doctrace.engine.ports.vector_index import ChunkPoint
 from doctrace.engine.settings import IndexingSettings
 from doctrace.engine.stages.indexing.models import IndexInput
@@ -244,14 +251,54 @@ def test_reindexing_same_version_is_idempotent(client: QdrantClient, collection_
     assert client.count(collection_name, exact=True).count == 2
 
 
-def test_qdrant_errors_become_indexing_errors() -> None:
+def test_qdrant_unreachable_is_service_unavailable() -> None:
     # No compatibility check: its background thread would fail against the closed port too.
     closed_port_client = QdrantClient(
         url="http://127.0.0.1:1", api_key="unused", timeout=1, check_compatibility=False
     )
     index = QdrantVectorIndex(closed_port_client, "unreachable", DIMENSIONS, 128)
 
-    with pytest.raises(IndexingError, match="upsert"):
+    with pytest.raises(ServiceUnavailableError, match="upsert"):
         index.upsert(_points(DOCUMENT_A, uuid.uuid4(), ["secret text"]))
 
     closed_port_client.close()
+
+
+class _RejectingClient:
+    """Stands in for `QdrantClient`: every upsert is answered with HTTP 400."""
+
+    def upsert(self, *_args: object, **_kwargs: object) -> None:
+        raise UnexpectedResponse(400, "Bad Request", b"", httpx.Headers())
+
+
+def test_qdrant_http_error_is_not_service_unavailable() -> None:
+    index = QdrantVectorIndex(_RejectingClient(), "rejecting", DIMENSIONS, 128)  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(IndexingError, match="upsert") as raised:
+        index.upsert(_points(DOCUMENT_A, uuid.uuid4(), ["secret text"]))
+
+    assert not isinstance(raised.value, ServiceUnavailableError)
+
+
+def test_delete_versions_except_keeps_only_listed(
+    client: QdrantClient, collection_name: str
+) -> None:
+    index = _index(client, collection_name)
+    v1, v2, v3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    index.upsert(_points(DOCUMENT_A, v1, ["a", "b"]))
+    index.upsert(_points(DOCUMENT_A, v2, ["c", "d", "e"]))
+    index.upsert(_points(DOCUMENT_B, v3, ["f"]))
+
+    assert index.delete_versions_except([v1]) == 4
+    assert client.count(collection_name, exact=True).count == 2
+    assert client.count(collection_name, count_filter=_version_filter(v1), exact=True).count == 2
+
+
+def test_delete_versions_except_nothing_kept_empties_collection(
+    client: QdrantClient, collection_name: str
+) -> None:
+    index = _index(client, collection_name)
+    index.upsert(_points(DOCUMENT_A, uuid.uuid4(), ["a", "b"]))
+
+    assert index.delete_versions_except([]) == 2
+    assert client.count(collection_name, exact=True).count == 0

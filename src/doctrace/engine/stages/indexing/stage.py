@@ -4,17 +4,16 @@ Unchanged chunks reuse the previous version's vector when the same model produce
 new text is embedded, and every distinct text is embedded once.
 """
 
-import time
 from typing import TYPE_CHECKING
 
 import structlog
 
+from doctrace.core.timing import timed
 from doctrace.engine.documents import Chunk, IndexingError
 from doctrace.engine.ports.vector_index import ChunkPoint
 from doctrace.engine.stages.indexing.models import IndexResult
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from uuid import UUID
 
     from opentelemetry.trace import Tracer
@@ -22,8 +21,6 @@ if TYPE_CHECKING:
     from doctrace.engine.ports.embedder import DenseEmbedder, DenseVector
     from doctrace.engine.ports.vector_index import VectorIndex
     from doctrace.engine.stages.indexing.models import IndexInput
-
-MILLISECONDS_PER_SECOND = 1000
 
 logger = structlog.get_logger(__name__)
 
@@ -47,10 +44,10 @@ class IndexingStage:
             reusable_vectors = self._reusable_vectors(index_input.previous_version_id)
             texts_to_embed = _texts_to_embed_by_hash(chunks, reusable_vectors)
             reused_count = sum(1 for chunk in chunks if chunk.content_hash in reusable_vectors)
-            new_vectors, embed_ms = _timed(lambda: self._embed(texts_to_embed))
+            new_vectors, embed_ms = timed(lambda: self._embed(texts_to_embed))
             vectors_by_hash = reusable_vectors | new_vectors
             points = self._points(index_input.version_id, chunks, vectors_by_hash)
-            _, upsert_ms = _timed(lambda: self._upsert(points))
+            _, upsert_ms = timed(lambda: self._upsert(points))
             result = IndexResult(
                 version_id=index_input.version_id,
                 point_count=len(points),
@@ -118,14 +115,6 @@ def _texts_to_embed_by_hash(
         for chunk in chunks
         if chunk.content_hash not in reusable_vectors
     }
-
-
-def _timed[T](operation: Callable[[], T]) -> tuple[T, float]:
-    """The operation's result and how long it took, in milliseconds."""
-    started = time.perf_counter()
-    result = operation()
-    elapsed_ms = (time.perf_counter() - started) * MILLISECONDS_PER_SECOND
-    return result, elapsed_ms
 
 
 def _span_attributes(result: IndexResult) -> dict[str, int | float]:

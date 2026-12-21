@@ -1,21 +1,31 @@
 """Embeds chunk text with an Ollama embedding model, in batches, never truncating the input."""
 
+from contextlib import contextmanager
 from itertools import batched
 from typing import TYPE_CHECKING
 
 import httpx
 import ollama
 
-from doctrace.engine.documents import IndexingError
+from doctrace.engine.documents import IndexingError, ServiceUnavailableError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Generator, Sequence
 
     from doctrace.engine.ports.embedder import DenseVector
+    from doctrace.engine.settings import IndexingSettings
 
 # The client converts only HTTP status and connect errors; other transport failures
 # (a dropped connection mid-request, a timeout) reach us as raw httpx errors.
-OLLAMA_ERRORS = (ollama.ResponseError, ollama.RequestError, ConnectionError, httpx.TransportError)
+UNREACHABLE_ERRORS = (ConnectionError, httpx.TransportError)
+REJECTED_ERRORS = (ollama.ResponseError, ollama.RequestError)
+
+
+@contextmanager
+def open_ollama_embedder(settings: IndexingSettings) -> Generator[OllamaEmbedder]:
+    """Yield an embedder on its own Ollama client; close the client on exit."""
+    with ollama.Client(host=str(settings.ollama_url)) as client:
+        yield OllamaEmbedder(client, settings.embedding_model, settings.embed_batch_size)
 
 
 class OllamaEmbedder:
@@ -40,10 +50,10 @@ class OllamaEmbedder:
         try:
             # truncate=False: an input over the model's context fails instead of being cut silently.
             response = self._client.embed(model=self._embedding_model, input=batch, truncate=False)
-        except OLLAMA_ERRORS as error:
-            # Only the error type: the server's message may quote the input text.
-            message = f"embedding with {self._embedding_model} failed: {type(error).__name__}"
-            raise IndexingError(message) from error
+        except UNREACHABLE_ERRORS as error:
+            raise ServiceUnavailableError(self._failure_message(error)) from error
+        except REJECTED_ERRORS as error:
+            raise IndexingError(self._failure_message(error)) from error
         returned_count = len(response.embeddings)
         if returned_count != len(batch):
             message = (
@@ -52,3 +62,7 @@ class OllamaEmbedder:
             )
             raise IndexingError(message)
         return [list(vector) for vector in response.embeddings]
+
+    def _failure_message(self, error: Exception) -> str:
+        # Only the error type: the server's message may quote the input text.
+        return f"embedding with {self._embedding_model} failed: {type(error).__name__}"

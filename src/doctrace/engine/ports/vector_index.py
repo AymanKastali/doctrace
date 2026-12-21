@@ -8,7 +8,7 @@ from doctrace.engine.frozen_model import FrozenModel
 from doctrace.engine.ports.embedder import DenseVector
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
 
 class StoredVector(FrozenModel):
@@ -33,7 +33,14 @@ class ChunkPoint(FrozenModel):
 
 
 class VectorIndex(Protocol):
-    """Every method raises `IndexingError` when the index cannot be reached or rejects the call."""
+    """Every method raises `IndexingError` when the index rejects the call.
+
+    `ServiceUnavailableError` (an `IndexingError`) means it could not be reached at all.
+    """
+
+    def ensure_collection(self) -> None:
+        """Create the index's storage if missing; safe to call on every start."""
+        ...
 
     def dense_vectors_by_hash(self, version_id: UUID) -> dict[str, StoredVector]:
         """The version's stored vectors keyed by chunk `content_hash`; empty when it has none."""
@@ -49,4 +56,8 @@ class VectorIndex(Protocol):
 
     def delete_document(self, document_id: UUID) -> int:
         """Remove every version's points of the document; returns how many were removed."""
+        ...
+
+    def delete_versions_except(self, kept_version_ids: Collection[UUID]) -> int:
+        """Remove the points of every version not kept; returns how many were removed."""
         ...

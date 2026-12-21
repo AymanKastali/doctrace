@@ -11,23 +11,20 @@ FROM ${PYTHON_IMAGE} AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=0
 WORKDIR /app
-# The workspace lock needs every member's manifest.
 COPY pyproject.toml uv.lock .python-version ./
-COPY packages/core/pyproject.toml packages/core/
-COPY packages/engine/pyproject.toml packages/engine/
-COPY packages/api/pyproject.toml packages/api/
-COPY packages/ui/pyproject.toml packages/ui/
 
-# The app named by APP: dependencies first, so source edits don't invalidate that layer; then
-# its sources, installed non-editable, because the runtime stage copies only the venv.
+# The extra named by APP: dependencies first, so source edits don't invalidate that layer; then
+# the sources, installed non-editable, because the runtime stage copies only the venv.
 FROM builder AS app-builder
 ARG APP
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-install-workspace --package "doctrace-${APP}"
-COPY packages/core/src packages/core/src
-COPY packages/${APP}/src packages/${APP}/src
+    uv sync --locked --no-dev --no-install-project --extra "${APP}"
+# Only the package root, core and this app: an image never ships another app's code.
+COPY src/doctrace/__init__.py src/doctrace/py.typed src/doctrace/
+COPY src/doctrace/core src/doctrace/core
+COPY src/doctrace/${APP} src/doctrace/${APP}
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-editable --package "doctrace-${APP}"
+    uv sync --locked --no-dev --no-editable --extra "${APP}"
 
 # Each target refuses a venv built for another app, so a mismatched APP fails the build.
 FROM app-builder AS api-builder
@@ -38,7 +35,7 @@ FROM app-builder AS ui-builder
 ARG APP
 RUN test "$APP" = ui || { echo "target ui needs --build-arg APP=ui, got '$APP'" >&2; exit 1; }
 # A stable path to the installed app script, independent of the Python version in site-packages.
-RUN app_script="$(/app/.venv/bin/python -c 'import doctrace_ui, pathlib; print(pathlib.Path(doctrace_ui.__file__).with_name("app.py"))')" \
+RUN app_script="$(/app/.venv/bin/python -c 'import doctrace.ui, pathlib; print(pathlib.Path(doctrace.ui.__file__).with_name("app.py"))')" \
     && ln -s "$app_script" /app/.venv/doctrace_ui_app.py
 
 # --- Runtime stages -------------------------------------------------------------------------
@@ -55,7 +52,7 @@ COPY --from=api-builder --chown=root:root /app/.venv /app/.venv
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)"]
-CMD ["uvicorn", "doctrace_api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "doctrace.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
 
 FROM runtime AS ui
 COPY --from=ui-builder --chown=root:root /app/.venv /app/.venv

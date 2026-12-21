@@ -6,8 +6,8 @@ export DOCKER_CONTEXT ?= default
 help: ## List every target
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-18s %s\n", $$1, $$2}'
 
-install: ## Install all packages and dev tools from the lockfile
-	uv sync --locked --all-packages
+install: ## Install every extra and dev tool from the lockfile
+	uv sync --locked
 	uv run pre-commit install
 
 format: ## Format and auto-fix lint findings
@@ -22,7 +22,7 @@ lint: ## Check formatting, lint rules, Dockerfiles, shell scripts and compose fi
 	docker compose --env-file .env.example config --quiet
 	docker compose --env-file .env.example -f compose.yaml -f compose.cpu.yaml config --quiet
 
-typecheck: ## Type-check all packages and tests
+typecheck: ## Type-check the source and tests
 	uv run ty check
 
 imports: ## Check the architecture contracts (import-linter)
@@ -34,7 +34,7 @@ test: ## Run unit tests with coverage
 # The CPU-only Torch builds carry a `+cpu` local tag PyPI doesn't know; audit them as the release they build.
 audit: ## Scan locked dependencies for known vulnerabilities
 	@tmp=$$(mktemp) && trap 'rm -f "$$tmp"' EXIT && \
-	uv export --frozen --all-packages --all-groups --no-emit-workspace --format requirements.txt -o "$$tmp" --quiet && \
+	uv export --frozen --all-extras --all-groups --no-emit-project --format requirements.txt -o "$$tmp" --quiet && \
 	sed -i -E 's/^(torch(vision)?==[0-9.]+)\+cpu/\1/' "$$tmp" && \
 	uv run pip-audit --strict --disable-pip --require-hashes -r "$$tmp"
 
@@ -47,16 +47,16 @@ test-integration: ## Run integration and model tests (needs make up and make mod
 	uv run pytest -m "integration or models"
 
 models: ## Download Docling models and the embedding tokenizer once (needed for the models tests)
-	uv run python -m doctrace_engine.adapters.docling.download
+	uv run python -m doctrace.engine.adapters.docling.download
 
 run-api: ## Run the API locally with auto-reload on http://127.0.0.1:8000
-	uv run uvicorn doctrace_api.app:create_app --factory --reload --host 127.0.0.1 --port 8000
+	uv run uvicorn doctrace.api.app:create_app --factory --reload --host 127.0.0.1 --port 8000
 
 run-ui: ## Run the Streamlit UI locally on http://127.0.0.1:8501 (usage stats off: offline rule)
-	uv run streamlit run packages/ui/src/doctrace_ui/app.py --browser.gatherUsageStats false --server.headless true --server.address 127.0.0.1
+	uv run streamlit run src/doctrace/ui/app.py --browser.gatherUsageStats false --server.headless true --server.address 127.0.0.1
 
 migrate: ## Upgrade the app database to the newest migration (no-op at head)
-	uv run python -m doctrace_api.persistence.migrate
+	uv run python -m doctrace.api.persistence.migrate
 
 migration: ## Autogenerate a migration from the models; review it before it lands (message="...")
 	@test -n "$(message)" || { echo 'usage: make migration message="add turns verdict"' >&2; exit 1; }

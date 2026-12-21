@@ -1,10 +1,49 @@
-# Virtual workspace root: shared tool config and the dev dependency group, no package of its own.
+[project]
+name = "doctrace"
+version = "0.1.0"
+description = "Upload a text-based PDF and chat with it: an end-to-end, inspectable RAG pipeline."
+requires-python = ">=3.14,<3.15"
+license = "MIT"
+classifiers = ["Private :: Do Not Upload"]
+# Shared plumbing (doctrace.core); every other subpackage has its own extra below.
+dependencies = [
+    "opentelemetry-api==1.46.2",
+    "opentelemetry-sdk==1.46.2",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "rich==15.0.0",
+    "structlog==26.1.0",
+]
+
+# One extra per subpackage; an image installs only its own (`uv sync --extra api`).
+[project.optional-dependencies]
+engine = [
+    "docling==2.159.1",
+    "docling-core[chunking]==2.110.0",
+    "huggingface-hub==2.8.0",
+    "transformers==5.27.1",
+    # Not imported; direct only so [tool.uv.sources] routes them to the CPU-only index.
+    "torch==2.16.0",
+    "torchvision==0.29.2",
+]
+api = [
+    "alembic==1.20.1",
+    "fastapi==0.168.3",
+    "httpx2==2.18.1",
+    "opentelemetry-instrumentation-fastapi==0.67b2",
+    "opentelemetry-instrumentation-sqlalchemy==0.67b2",
+    "psycopg[binary]==3.3.10",
+    "sqlalchemy[asyncio]==2.1.10",
+    "uvicorn==0.58.0",
+]
+ui = ["streamlit==1.68.0"]
+
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
 
 [tool.uv]
 required-version = "==0.14.0"
-
-[tool.uv.workspace]
-members = ["packages/*"]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
@@ -33,21 +72,21 @@ ignore = [
 strict-checking = true # A005 also covers nested modules: none may shadow the stdlib
 
 [tool.ruff.lint.isort]
-known-first-party = ["doctrace_core", "doctrace_engine", "doctrace_api", "doctrace_ui"]
+known-first-party = ["doctrace"]
 
 [tool.ruff.lint.flake8-type-checking]
 # Pydantic resolves field annotations at runtime, so their imports must stay runtime imports.
 runtime-evaluated-base-classes = [
     "pydantic.BaseModel",
-    "doctrace_core.settings.CoreSettings",
-    "doctrace_engine.frozen_model.FrozenModel",
+    "doctrace.core.settings.CoreSettings",
+    "doctrace.engine.frozen_model.FrozenModel",
 ]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = [
+"tests/**" = [
     "S101",    # pytest asserts
     "PLR2004", # literal values are the point of a test
     "D",       # tests are named, not documented
@@ -59,11 +98,11 @@ convention = "google"
 "**/migrations/**" = ["INP001"] # Alembic loads env.py and revisions by path, not as a package
 
 [tool.ty.src]
-include = ["packages"]
+include = ["src", "tests"]
 
 [tool.pytest]
-testpaths = ["packages"]
-pythonpath = ["packages/engine/tests"] # test-only helpers (document_builder)
+testpaths = ["tests"]
+pythonpath = ["tests/engine"] # test-only helpers (document_builder)
 addopts = [
     "--strict-markers",
     "--strict-config",
@@ -78,8 +117,9 @@ markers = [
 filterwarnings = ["error"]
 
 [tool.coverage.run]
-# Paths, not package names: Streamlit's AppTest runs the UI script by file, never importing doctrace_ui.
-source = ["packages/core/src", "packages/engine/src", "packages/api/src", "packages/ui/src"]
+# A path, not a package name: Streamlit's AppTest runs the UI script by file, never importing
+# doctrace.ui.
+source = ["src"]
 branch = true
 omit = [
     "*/persistence/migrations/*", # Runs only against Postgres; covered by the integration tests.
@@ -92,8 +132,8 @@ show_missing = true
 
 # Alembic CLI (`make migration`); the URL comes from the settings, never from this file.
 [tool.alembic]
-# Also MIGRATIONS_LOCATION in doctrace_api.persistence.migrate (the image has no pyproject.toml).
-script_location = "doctrace_api.persistence:migrations"
+# Also MIGRATIONS_LOCATION in doctrace.api.persistence.migrate (the image has no pyproject.toml).
+script_location = "doctrace.api.persistence:migrations"
 file_template = "%%(year)d_%%(month).2d_%%(day).2d_%%(rev)s_%%(slug)s"
 
 [[tool.alembic.post_write_hooks]]
@@ -110,6 +150,7 @@ options = "check --fix REVISION_SCRIPT_FILENAME"
 
 [dependency-groups]
 dev = [
+    "doctrace[api,engine,ui]", # every extra locally; images install one each
     "hadolint-py==2.17.0.0",
     "import-linter==2.18",
     "pip-audit==2.10.1",
@@ -124,46 +165,46 @@ dev = [
 
 # Architecture contracts; see docs/superpowers/specs/2026-12-21-foundation-design.md.
 [tool.importlinter]
-root_packages = ["doctrace_core", "doctrace_engine", "doctrace_api", "doctrace_ui"]
+root_packages = ["doctrace"]
 include_external_packages = true # lets contracts name third-party packages (sqlalchemy, alembic)
 
 [[tool.importlinter.contracts]]
 name = "Apps never import each other"
 type = "independence"
-modules = ["doctrace_api", "doctrace_ui"]
-broken_contract_guidance = "Shared code belongs in doctrace_core; the UI reaches the API over HTTP only."
+modules = ["doctrace.api", "doctrace.ui"]
+broken_contract_guidance = "Shared code belongs in doctrace.core; the UI reaches the API over HTTP only."
 
 [[tool.importlinter.contracts]]
 name = "Core imports no app"
 type = "forbidden"
-source_modules = ["doctrace_core"]
-forbidden_modules = ["doctrace_api", "doctrace_ui"]
+source_modules = ["doctrace.core"]
+forbidden_modules = ["doctrace.api", "doctrace.ui"]
 broken_contract_guidance = "Core is shared plumbing; move app-specific code into the app that needs it."
 
 [[tool.importlinter.contracts]]
 name = "Engine imports no app"
 type = "forbidden"
-source_modules = ["doctrace_engine"]
-forbidden_modules = ["doctrace_api", "doctrace_ui"]
+source_modules = ["doctrace.engine"]
+forbidden_modules = ["doctrace.api", "doctrace.ui"]
 broken_contract_guidance = "The engine is the RAG pipeline; apps call it, never the other way round."
 
 [[tool.importlinter.contracts]]
 name = "No import cycles"
 type = "acyclic_siblings"
-ancestors = ["doctrace_core", "doctrace_engine", "doctrace_api", "doctrace_ui"]
+ancestors = ["doctrace"]
 broken_contract_guidance = "Move the shared piece into a module both sides can import, below them."
 
 [[tool.importlinter.contracts]]
 name = "Database libraries stay in persistence"
 type = "protected"
 protected_modules = ["sqlalchemy", "alembic"]
-allowed_importers = ["doctrace_api.persistence", "doctrace_api.readiness"]
-broken_contract_guidance = "Query the database from doctrace_api.persistence (the readiness check alone may use the engine directly); other modules receive what it returns."
+allowed_importers = ["doctrace.api.persistence", "doctrace.api.readiness"]
+broken_contract_guidance = "Query the database from doctrace.api.persistence (the readiness check alone may use the engine directly); other modules receive what it returns."
 
 [[tool.importlinter.contracts]]
 name = "Engine layers"
 type = "layers"
-containers = ["doctrace_engine"]
+containers = ["doctrace.engine"]
 layers = ["adapters", "stages", "documents", "ports"]
 broken_contract_guidance = "Higher layers may import lower ones, never the reverse: stages never import adapters; documents and ports never import stages."
 
@@ -171,15 +212,15 @@ broken_contract_guidance = "Higher layers may import lower ones, never the rever
 name = "Stages are independent"
 type = "independence"
 modules = [
-    "doctrace_engine.stages.parsing",
-    "doctrace_engine.stages.normalization",
-    "doctrace_engine.stages.chunking",
+    "doctrace.engine.stages.parsing",
+    "doctrace.engine.stages.normalization",
+    "doctrace.engine.stages.chunking",
 ]
-broken_contract_guidance = "Stages hand over through doctrace_engine.documents, never by importing each other."
+broken_contract_guidance = "Stages hand over through doctrace.engine.documents, never by importing each other."
 
 [[tool.importlinter.contracts]]
 name = "Docling stays in its adapter"
 type = "protected"
 protected_modules = ["docling", "transformers", "huggingface_hub"]
-allowed_importers = ["doctrace_engine.adapters.docling"]
+allowed_importers = ["doctrace.engine.adapters.docling"]
 broken_contract_guidance = "Reach Docling through the PdfConverter port; stages may use docling_core only."

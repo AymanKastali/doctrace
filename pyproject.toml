@@ -36,6 +36,8 @@ convention = "google"
     "D",       # tests are named, not documented
     "INP001",  # tests dirs have no __init__.py (pytest --import-mode=importlib)
     "TC",      # tests import pytest types at runtime; deferring them buys nothing
+    "S105",    # fake credentials in tests
+    "S106",    # fake credentials in tests
 ]
 
 [tool.ty.src]

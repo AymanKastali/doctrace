@@ -224,8 +224,8 @@ broken_contract_guidance = "Query the database from doctrace.api.persistence (th
 name = "Engine layers"
 type = "layers"
 containers = ["doctrace.engine"]
-layers = ["adapters", "stages", "ports", "documents | questions"]
-broken_contract_guidance = "Higher layers may import lower ones, never the reverse: stages never import adapters; ports never import stages; documents and questions import none of them."
+layers = ["adapters", "stages", "ports", "documents | questions | retrieval_errors"]
+broken_contract_guidance = "Higher layers may import lower ones, never the reverse: stages never import adapters; ports never import stages; documents, questions and retrieval_errors import none of them."
 
 [[tool.importlinter.contracts]]
 name = "Stages are independent"
@@ -238,6 +238,7 @@ modules = [
     "doctrace.engine.stages.injection_check",
     "doctrace.engine.stages.pii_detection",
     "doctrace.engine.stages.query_transformation",
+    "doctrace.engine.stages.retrieval",
 ]
 broken_contract_guidance = "Stages hand over through doctrace.engine.documents, never by importing each other."
 
@@ -253,7 +254,7 @@ name = "Qdrant stays in its adapter"
 type = "protected"
 protected_modules = ["qdrant_client"]
 allowed_importers = ["doctrace.engine.adapters.qdrant"]
-broken_contract_guidance = "Reach it through the VectorIndex port."
+broken_contract_guidance = "Reach it through the VectorIndex or HybridSearchIndex port."
 
 [[tool.importlinter.contracts]]
 name = "Ollama stays in its adapter"

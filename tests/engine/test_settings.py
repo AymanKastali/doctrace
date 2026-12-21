@@ -3,14 +3,19 @@ from pathlib import Path
 import pytest
 from pydantic import HttpUrl, ValidationError
 
-from doctrace.engine.settings import ChatSettings, EngineSettings, IndexingSettings
+from doctrace.engine.settings import (
+    ChatSettings,
+    EngineSettings,
+    IndexingSettings,
+    RetrievalSettings,
+)
 
 ENV_EXAMPLE = Path(__file__).resolve().parents[2] / ".env.example"
 
 
 @pytest.fixture(autouse=True)
 def _clear_doctrace_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for field in IndexingSettings.model_fields | ChatSettings.model_fields:
+    for field in RetrievalSettings.model_fields | ChatSettings.model_fields:
         monkeypatch.delenv(f"DOCTRACE_{field.upper()}", raising=False)
 
 
@@ -114,5 +119,25 @@ def test_zero_history_turns_is_allowed() -> None:
 def test_every_chat_setting_is_documented() -> None:
     documented = ENV_EXAMPLE.read_text().splitlines()
     for field in ChatSettings.model_fields:
+        prefix = f"DOCTRACE_{field.upper()}="
+        assert any(line.startswith(prefix) for line in documented), prefix
+
+
+def test_retrieval_defaults() -> None:
+    settings = RetrievalSettings(_env_file=None, qdrant_api_key="k")
+    assert settings.retrieval_prefetch_limit == 20
+    assert settings.retrieval_candidate_limit == 30
+
+
+def test_retrieval_limits_are_positive() -> None:
+    with pytest.raises(ValidationError):
+        RetrievalSettings(_env_file=None, qdrant_api_key="k", retrieval_prefetch_limit=0)
+    with pytest.raises(ValidationError):
+        RetrievalSettings(_env_file=None, qdrant_api_key="k", retrieval_candidate_limit=0)
+
+
+def test_every_retrieval_setting_is_documented() -> None:
+    documented = ENV_EXAMPLE.read_text().splitlines()
+    for field in RetrievalSettings.model_fields:
         prefix = f"DOCTRACE_{field.upper()}="
         assert any(line.startswith(prefix) for line in documented), prefix

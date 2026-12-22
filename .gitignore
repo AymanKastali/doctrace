@@ -13,9 +13,7 @@ __pycache__/
 # Claude Code personal settings
 .claude/settings.local.json
 
-# Build and test output
-.coverage
-htmlcov/
+# Build output
 dist/
 
 # Model artifacts downloaded by `make models`
@@ -23,6 +21,3 @@ models/
 
 # Archify diagrams (local)
 .archify/
-
-# Uploaded PDFs waiting for ingestion (make run-api)
-data/

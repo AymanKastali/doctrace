@@ -13,5 +13,6 @@ One line = one task = one PR, in build order. Details live in the
 - [x] 8. Query transformation: history-aware rewrite, multi-query expansion
 - [x] 9. Hybrid retrieval: dense + BM25, RRF fusion
 - [x] 10. Simplify: one Streamlit app running every step (rerank, generation with `[n]` citations, citation + grounding checks included), trace shown in the UI
-- [ ] 11. Offline eval: a sample PDF with a few reviewed Q&A pairs, retrieval hit rate + grounding rate, one command
-- [ ] 12. README: architecture diagram and screenshots
+- [ ] 11. Local models: run every model locally, all of them, not in Docker (dockerizing them with official images like TEI and docling-serve was explored and dropped)
+- [ ] 12. Offline eval: a sample PDF with a few reviewed Q&A pairs, retrieval hit rate + grounding rate, one command
+- [ ] 13. README: architecture diagram and screenshots

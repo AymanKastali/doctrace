@@ -3,24 +3,15 @@
 One line = one task = one PR, in build order. Details live in the
 [design](DESIGN.md) and [stack](STACK.md).
 
-- [x] 1. Foundation: uv, ruff, ty, pytest, Makefile, pre-commit hooks (pre-push gate), pydantic-settings config, `.env.example`, OpenTelemetry spans, structlog logs with trace id
-- [x] 2. Compose stack: Ollama, Qdrant, Postgres, model init step, GPU/CPU overrides, healthchecks
-- [x] 3. App database: schema and migrations (documents, versions, conversations, turns)
-- [x] 4. Document processing: Docling parse (no OCR), text normalization, HybridChunker with page/section/hash metadata
-- [x] 5. Indexing: dense + BM25 embeddings, Qdrant upsert, incremental re-indexing
-- [x] 6. Ingestion API: upload, validation, document dedup, background processing, status, delete
-- [x] 7. Input guardrails: Prompt Guard 2 injection check + Presidio PII detection
-- [x] 8. Query transformation: route, history-aware rewrite, multi-query expansion
-- [x] 9. Hybrid retrieval: dense + BM25 prefetch, RRF fusion, document pre-filter
-- [ ] 10. Post-retrieval: dedup, rerank, relevance threshold, compression, relevance gate
-- [ ] 11. Generation: numbered-source prompt, `[n]` citations, token-budgeted memory
-- [ ] 12. Output guardrails: citation check + batched grounding judge
-- [ ] 13. Chat API: SSE stream, verdict event, inspector payload, turn persistence with citation snapshots
-- [ ] 14. UI chat: sidebar (upload, documents, selector) + streamed chat with clickable citations
-- [ ] 15. UI inspector: per-answer pipeline inspector
-- [ ] 16. Langfuse: compose services, trace export, PII-redacted telemetry, cost estimates
-- [ ] 17. Golden set: sample PDF + reviewed synthetic Q&A with page/span evidence
-- [ ] 18. Offline eval: retrieval metrics + Ragas, JSON/Markdown report, scores to Langfuse
-- [ ] 19. Eval API + UI evaluation page
-- [ ] 20. End-to-end smoke test + README (architecture diagram, setup, screenshots)
-- [ ] 21. CI: GitHub Actions running the pre-push gate (`make check`) + image build
+- [x] 1. Foundation: uv, ruff, ty, pytest, Makefile, pre-commit hooks
+- [x] 2. Compose stack: Ollama, Qdrant, model init step, GPU/CPU overrides, healthchecks
+- [x] 3. App database (removed in task 10)
+- [x] 4. Document processing: Docling parse (no OCR), HybridChunker with page metadata
+- [x] 5. Indexing: dense embeddings + BM25, Qdrant upsert
+- [x] 6. Ingestion API (removed in task 10)
+- [x] 7. Input guardrails: prompt-injection classifier
+- [x] 8. Query transformation: history-aware rewrite, multi-query expansion
+- [x] 9. Hybrid retrieval: dense + BM25, RRF fusion
+- [ ] 10. Simplify: one Streamlit app running every step (rerank, generation with `[n]` citations, citation + grounding checks included), trace shown in the UI
+- [ ] 11. Offline eval: a sample PDF with a few reviewed Q&A pairs, retrieval hit rate + grounding rate, one command
+- [ ] 12. README: architecture diagram and screenshots

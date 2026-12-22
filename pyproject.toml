@@ -5,46 +5,20 @@ description = "Upload a text-based PDF and chat with it: an end-to-end, inspecta
 requires-python = ">=3.14,<3.15"
 license = "MIT"
 classifiers = ["Private :: Do Not Upload"]
-# Shared plumbing (doctrace.core); every other subpackage has its own extra below.
 dependencies = [
-    "opentelemetry-api==1.46.2",
-    "opentelemetry-sdk==1.46.2",
-    "pydantic==2.14.4",
-    "pydantic-settings==2.16.4",
-    "rich==15.0.0",
-    "structlog==26.1.0",
-]
-
-# One extra per subpackage; an image installs only its own (`uv sync --extra api`).
-[project.optional-dependencies]
-engine = [
     "docling==2.159.1",
     "docling-core[chunking]==2.110.0",
-    "en-core-web-sm==3.8.0", # spaCy's English pipeline for Presidio, installed so it is never fetched
-    "httpx==0.29.0",
     "huggingface-hub==2.8.0",
     "ollama==0.6.5",
-    "presidio-analyzer==2.2.366",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
     "qdrant-client==1.20.1",
-    "spacy==3.8.21",
+    "streamlit==1.68.0",
     "transformers==5.27.1",
-    # Not imported; direct only so [tool.uv.sources] routes them to the CPU-only index.
+    # Not imported directly; listed so [tool.uv.sources] routes them to the CPU-only index.
     "torch==2.16.0",
     "torchvision==0.29.2",
 ]
-api = [
-    "alembic==1.20.1",
-    "doctrace[engine]",
-    "fastapi==0.168.3",
-    "httpx2==2.18.1",
-    "opentelemetry-instrumentation-fastapi==0.67b2",
-    "opentelemetry-instrumentation-sqlalchemy==0.67b2",
-    "psycopg[binary]==3.3.10",
-    "python-multipart==0.0.37",
-    "sqlalchemy[asyncio]==2.1.10",
-    "uvicorn==0.58.0",
-]
-ui = ["streamlit==1.68.0"]
 
 [build-system]
 requires = ["uv_build==0.14.0"]
@@ -61,13 +35,10 @@ explicit = true
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }       # GPU is reserved for Ollama (STACK "VRAM budget")
 torchvision = { index = "pytorch-cpu" }
-doctrace = { workspace = true }
-en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [tool.ruff]
 target-version = "py314"
 line-length = 100
-extend-exclude = ["docs"] # plan and spec snippets are illustrations, not code
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -86,11 +57,7 @@ known-first-party = ["doctrace"]
 
 [tool.ruff.lint.flake8-type-checking]
 # Pydantic resolves field annotations at runtime, so their imports must stay runtime imports.
-runtime-evaluated-base-classes = [
-    "pydantic.BaseModel",
-    "doctrace.core.settings.CoreSettings",
-    "doctrace.engine.frozen_model.FrozenModel",
-]
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -102,172 +69,22 @@ convention = "google"
     "D",       # tests are named, not documented
     "INP001",  # tests dirs have no __init__.py (pytest --import-mode=importlib)
     "TC",      # tests import pytest types at runtime; deferring them buys nothing
-    "S105",    # fake credentials in tests
-    "S106",    # fake credentials in tests
+    "ANN",     # fixtures and tests need no annotations
+    "ARG",     # fakes match an interface, so they take arguments they ignore
 ]
-"**/migrations/**" = ["INP001"] # Alembic loads env.py and revisions by path, not as a package
 
 [tool.ty.src]
 include = ["src", "tests"]
 
-[tool.ty.environment]
-extra-paths = ["tests/engine"] # mirrors pytest's pythonpath: test-only helpers (document_builder)
-
 [tool.pytest]
 testpaths = ["tests"]
-pythonpath = ["tests/engine"] # test-only helpers (document_builder)
-addopts = [
-    "--strict-markers",
-    "--strict-config",
-    "--import-mode=importlib",
-    "-m",
-    "not integration and not models",
-]
-markers = [
-    "integration: needs docker compose services",
-    "models: needs model artifacts from make models",
-]
+addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib"]
 filterwarnings = ["error"]
-
-[tool.coverage.run]
-# A path, not a package name: Streamlit's AppTest runs the UI script by file, never importing
-# doctrace.ui.
-source = ["src"]
-branch = true
-omit = [
-    "*/persistence/migrations/*", # Runs only against Postgres; covered by the integration tests.
-    "*/persistence/documents.py", # Queries only Postgres; covered by the integration tests.
-    "*/api/ingestion_runtime.py", # Builds the real clients; covered by the end-to-end tests.
-    "*/adapters/docling/*",       # Needs downloaded models; covered by the models-marked tests.
-    # Needs the downloaded classifier, or downloads for real; covered by the models tests and
-    # `make models`.
-    "*/adapters/huggingface/classifier.py",
-    "*/engine/model_download.py",
-]
-
-[tool.coverage.report]
-fail_under = 90
-show_missing = true
-
-# Alembic CLI (`make migration`); the URL comes from the settings, never from this file.
-[tool.alembic]
-# Also MIGRATIONS_LOCATION in doctrace.api.persistence.migrate (the image has no pyproject.toml).
-script_location = "doctrace.api.persistence:migrations"
-file_template = "%%(year)d_%%(month).2d_%%(day).2d_%%(rev)s_%%(slug)s"
-
-[[tool.alembic.post_write_hooks]]
-name = "ruff_format"
-type = "exec"
-executable = "ruff"
-options = "format REVISION_SCRIPT_FILENAME"
-
-[[tool.alembic.post_write_hooks]]
-name = "ruff_fix"
-type = "exec"
-executable = "ruff"
-options = "check --fix REVISION_SCRIPT_FILENAME"
 
 [dependency-groups]
 dev = [
-    "doctrace[api,engine,ui]", # every extra locally; images install one each
-    "hadolint-py==2.17.0.0",
-    "import-linter==2.18",
-    "pip-audit==2.10.1",
     "pre-commit==4.7.0",
     "pytest==9.2.0",
-    "pytest-cov==7.1.0",
-    "reportlab==5.1.3",
     "ruff==0.17.8",
-    "shellcheck-py==0.12.0.1",
     "ty==1.5.0",
 ]
-
-# Architecture contracts; see docs/superpowers/specs/2026-12-21-foundation-design.md.
-[tool.importlinter]
-root_packages = ["doctrace"]
-include_external_packages = true # lets contracts name third-party packages (sqlalchemy, alembic)
-
-[[tool.importlinter.contracts]]
-name = "Apps never import each other"
-type = "independence"
-modules = ["doctrace.api", "doctrace.ui"]
-broken_contract_guidance = "Shared code belongs in doctrace.core; the UI reaches the API over HTTP only."
-
-[[tool.importlinter.contracts]]
-name = "Core imports no app"
-type = "forbidden"
-source_modules = ["doctrace.core"]
-forbidden_modules = ["doctrace.api", "doctrace.ui"]
-broken_contract_guidance = "Core is shared plumbing; move app-specific code into the app that needs it."
-
-[[tool.importlinter.contracts]]
-name = "Engine imports no app"
-type = "forbidden"
-source_modules = ["doctrace.engine"]
-forbidden_modules = ["doctrace.api", "doctrace.ui"]
-broken_contract_guidance = "The engine is the RAG pipeline; apps call it, never the other way round."
-
-[[tool.importlinter.contracts]]
-name = "No import cycles"
-type = "acyclic_siblings"
-ancestors = ["doctrace"]
-broken_contract_guidance = "Move the shared piece into a module both sides can import, below them."
-
-[[tool.importlinter.contracts]]
-name = "Database libraries stay in persistence"
-type = "protected"
-protected_modules = ["sqlalchemy", "alembic"]
-allowed_importers = ["doctrace.api.persistence", "doctrace.api.readiness"]
-broken_contract_guidance = "Query the database from doctrace.api.persistence (the readiness check alone may use the engine directly); other modules receive what it returns."
-
-[[tool.importlinter.contracts]]
-name = "Engine layers"
-type = "layers"
-containers = ["doctrace.engine"]
-layers = ["adapters", "stages", "ports", "documents | questions | retrieval_errors"]
-broken_contract_guidance = "Higher layers may import lower ones, never the reverse: stages never import adapters; ports never import stages; documents, questions and retrieval_errors import none of them."
-
-[[tool.importlinter.contracts]]
-name = "Stages are independent"
-type = "independence"
-modules = [
-    "doctrace.engine.stages.parsing",
-    "doctrace.engine.stages.normalization",
-    "doctrace.engine.stages.chunking",
-    "doctrace.engine.stages.indexing",
-    "doctrace.engine.stages.injection_check",
-    "doctrace.engine.stages.pii_detection",
-    "doctrace.engine.stages.query_transformation",
-    "doctrace.engine.stages.retrieval",
-]
-broken_contract_guidance = "Stages hand over through doctrace.engine.documents, never by importing each other."
-
-[[tool.importlinter.contracts]]
-name = "Hugging Face libraries stay in their adapters"
-type = "protected"
-protected_modules = ["docling", "transformers", "huggingface_hub"]
-allowed_importers = ["doctrace.engine.adapters.docling", "doctrace.engine.adapters.huggingface"]
-broken_contract_guidance = "Reach Docling through the PdfConverter port; stages may use docling_core only."
-
-[[tool.importlinter.contracts]]
-name = "Qdrant stays in its adapter"
-type = "protected"
-protected_modules = ["qdrant_client"]
-allowed_importers = ["doctrace.engine.adapters.qdrant"]
-broken_contract_guidance = "Reach it through the VectorIndex or HybridSearchIndex port."
-
-[[tool.importlinter.contracts]]
-name = "Ollama stays in its adapter"
-type = "protected"
-protected_modules = ["ollama"]
-allowed_importers = ["doctrace.engine.adapters.ollama"]
-broken_contract_guidance = "Reach it through the DenseEmbedder or StructuredLanguageModel port."
-
-[[tool.importlinter.contracts]]
-name = "Presidio stays in its adapter"
-type = "protected"
-# Only Presidio: spaCy and tldextract are its own dependencies, never imported here, so they are
-# absent from the import graph that import-linter checks.
-protected_modules = ["presidio_analyzer"]
-allowed_importers = ["doctrace.engine.adapters.presidio"]
-broken_contract_guidance = "Reach it through the PiiDetector port."

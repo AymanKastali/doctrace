@@ -12,6 +12,6 @@ One line = one task = one PR, in build order. Details live in the
 - [x] 7. Input guardrails: prompt-injection classifier
 - [x] 8. Query transformation: history-aware rewrite, multi-query expansion
 - [x] 9. Hybrid retrieval: dense + BM25, RRF fusion
-- [ ] 10. Simplify: one Streamlit app running every step (rerank, generation with `[n]` citations, citation + grounding checks included), trace shown in the UI
+- [x] 10. Simplify: one Streamlit app running every step (rerank, generation with `[n]` citations, citation + grounding checks included), trace shown in the UI
 - [ ] 11. Offline eval: a sample PDF with a few reviewed Q&A pairs, retrieval hit rate + grounding rate, one command
 - [ ] 12. README: architecture diagram and screenshots

@@ -1,62 +1,44 @@
 # doctrace
 
-Upload a text-based PDF and chat with it. Every answer cites its sources (`[n]` → filename
-and page), and every stage of the RAG pipeline is traced and inspectable in the UI.
+Upload a text-based PDF and chat with it. Every answer cites its pages (`[n]` → filename +
+page), and every step of the RAG pipeline is shown under the answer: what it produced and how
+long it took.
 
-A portfolio piece: a modern, end-to-end RAG pipeline built from hand-rolled stages
-(no RAG framework), running fully offline on a laptop GPU.
+A portfolio piece: a modern RAG pipeline built from small hand-written steps (no RAG
+framework), running fully offline on a laptop GPU.
 
-> **Status:** early development. The foundation (packaging, config, logging, tracing,
-> quality gate) is in place; the pipeline arrives task by task. See
-> [`docs/PROGRESS.md`](docs/PROGRESS.md).
-
-## Documentation
-
-- [Design](docs/DESIGN.md): goals, pipeline behaviour, decisions
-- [Stack](docs/STACK.md): every tool and why it was chosen
-- [Progress](docs/PROGRESS.md): build order, one task per pull request
-
-## Project layout
-
-One Python package, `doctrace`, in a [`src/` layout](https://packaging.python.org/discussions/src-layout-vs-flat-layout/);
-`tests/` mirrors it.
+## The pipeline
 
 ```
-src/doctrace/
-  core/     shared settings, logging and tracing
-  engine/   RAG pipeline: stages, ports and adapters
-  api/      FastAPI service
-  ui/       Streamlit app
-tests/
-  core/  engine/  api/  ui/
+PDF ─▶ parse ─▶ chunk ─▶ embed ─▶ index (Qdrant: dense + BM25)
+
+question ─▶ injection guard ─▶ rewrite + expand ─▶ hybrid retrieval (RRF)
+         ─▶ rerank + relevance gate ─▶ generate with [n] ─▶ citation + grounding check
 ```
 
-Core's dependencies are the base install; the engine, API and UI each add an extra
-(`doctrace[engine]`, `doctrace[api]`, `doctrace[ui]`), so every image installs only its own;
-locally, `make install` installs them all. The API and UI
-never import each other, and core and the engine import neither; `make imports` enforces it.
+One module per step in [`src/doctrace/steps/`](src/doctrace/steps), wired together in
+[`pipeline.py`](src/doctrace/pipeline.py). Details: [design](docs/DESIGN.md) ·
+[stack](docs/STACK.md).
 
-## Getting started
+## Run it
 
-Requirements: [uv](https://docs.astral.sh/uv/) 0.14.0. uv installs the Python version
-pinned in `.python-version`.
-
-```bash
-make install    # install every extra and dev tool from the lockfile, plus git hooks
-make check      # the full quality gate (lint, types, architecture, tests, security)
-make run-api    # API on http://127.0.0.1:8000 (health check: /health)
-make run-ui     # UI on http://127.0.0.1:8501
-```
-
-`make help` lists every target.
-
-## Configuration
-
-Settings come from environment variables or a `.env` file. Every variable is optional
-and documented in [`.env.example`](.env.example):
+Needs Docker with the NVIDIA runtime (or `make up-cpu`, slower).
 
 ```bash
 cp .env.example .env
+make up        # builds, downloads every model once, starts on http://127.0.0.1:8501
+```
+
+## Develop
+
+Needs [uv](https://docs.astral.sh/uv/) 0.14.0.
+
+```bash
+make install   # dependencies + git hooks
+make models    # download the local models once
+make up        # Ollama and Qdrant (and the app container)
+make run       # the app from source on http://127.0.0.1:8502
+make check     # lint, types, tests
 ```
 
 ## License

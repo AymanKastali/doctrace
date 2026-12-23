@@ -14,7 +14,8 @@ chat UI second.
 1. Every modern RAG step, each in its own small module (`src/doctrace/steps/`).
 2. Every answer shows its trace: each step's output and timing, in the UI.
 3. Every answer cites `[n]` → chunk → filename + page.
-4. `make up` brings up the whole thing; it runs offline after the first model download.
+4. `make run` starts Qdrant and the app (Ollama must be running); it runs offline after the
+   first model download.
 
 ## Non-goals
 
@@ -40,7 +41,8 @@ shows under the answer.
    the embedding model's tokenizer; each chunk is prefixed with its headings and knows its page.
 3. **Embed** (`embed.py`): Qwen3-Embedding 0.6B via Ollama.
 4. **Index** (`index.py`): Qdrant, one dense vector per chunk plus a BM25 full-text index on
-   its text. Re-uploading a filename replaces its chunks.
+   its text. Re-uploading a filename with new content replaces its chunks; the same file
+   under the same name can't be indexed twice. Questions wait until a document is indexed.
 
 ### Question → cited answer
 

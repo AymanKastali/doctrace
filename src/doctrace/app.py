@@ -34,9 +34,12 @@ def show_trace(trace: Trace) -> None:
 
 
 def show_answer(answer: Answer) -> None:
-    st.markdown(answer.text)
+    # Images are escaped: a PDF could steer the model into one that calls a remote server.
+    text_without_images = answer.text.replace("![", r"!\[")
+    st.markdown(text_without_images)
     for number, source in enumerate(answer.sources, start=1):
-        st.caption(f"[{number}] {source.chunk.filename}, page {source.chunk.page}")
+        with st.expander(f"[{number}] {source.chunk.filename}, page {source.chunk.page}"):
+            st.text(source.chunk.text)  # not markdown: a PDF's text could load remote images
     if answer.is_unchecked:
         st.info("The grounding judge's reply was unreadable, so this answer is unchecked.")
     if answer.is_ungrounded:
@@ -49,16 +52,23 @@ def index_uploaded_pdf(pipeline: RagPipeline) -> None:
     with st.sidebar:
         st.header("Documents")
         pdf = st.file_uploader("Upload a text-based PDF", type="pdf")
-        if pdf is None or not st.button("Index it"):
+        if pdf is None:
+            return
+        content = pdf.getvalue()
+        button_slot = st.empty()
+        is_indexed = pipeline.is_indexed(content, pdf.name)
+        if not button_slot.button("Index it", disabled=is_indexed):
             return
         with st.status(f"Indexing {pdf.name}…") as status:
             try:
-                trace = pipeline.ingest(pdf.getvalue(), pdf.name)
+                trace = pipeline.ingest(content, pdf.name)
             except (NoTextLayerError, ChunkWithoutPageError) as error:
                 status.update(label=str(error), state="error")
                 return
             show_trace(trace)
             status.update(label=f"Indexed {pdf.name}", state="complete")
+        # Redrawn, since it was drawn enabled before the file was indexed; a new key is required.
+        button_slot.button("Index it", key="already_indexed", disabled=True)
 
 
 def show_chat(pipeline: RagPipeline) -> None:
@@ -67,7 +77,9 @@ def show_chat(pipeline: RagPipeline) -> None:
         st.chat_message("user").markdown(exchange.question)
         with st.chat_message("assistant"):
             show_answer(exchange.answer)
-    question = st.chat_input("Ask about your documents")
+    has_documents = pipeline.has_documents()
+    prompt = "Ask about your documents" if has_documents else "Upload and index a PDF first"
+    question = st.chat_input(prompt, disabled=not has_documents)
     if not question:
         return
     st.chat_message("user").markdown(question)

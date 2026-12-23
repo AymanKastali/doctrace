@@ -1,6 +1,7 @@
 """The whole RAG pipeline: ingest a PDF, answer a question. Every step lands in a `Trace`."""
 
 from dataclasses import dataclass, field
+from hashlib import sha256
 from typing import TYPE_CHECKING
 
 import ollama
@@ -77,6 +78,12 @@ class RagPipeline:
             llm=LanguageModel(ollama_client, settings.llm_model),
         )
 
+    def has_documents(self) -> bool:
+        return self.index.has_documents()
+
+    def is_indexed(self, pdf: bytes, filename: str) -> bool:
+        return self.index.contains_document(filename, _content_hash(pdf))
+
     def ingest(self, pdf: bytes, filename: str) -> Trace:
         trace = Trace()
         with trace.step("Parse (Docling, no OCR)") as output:
@@ -92,7 +99,7 @@ class RagPipeline:
             output["vector_count"] = len(vectors)
             output["dimensions"] = len(vectors[0]) if vectors else 0
         with trace.step("Index (Qdrant: dense + BM25)") as output:
-            self.index.replace_document(filename, chunks, vectors)
+            self.index.replace_document(filename, _content_hash(pdf), chunks, vectors)
             output["indexed_chunks"] = len(chunks)
         return trace
 
@@ -145,3 +152,7 @@ class RagPipeline:
                 output["fallback_reason"] = str(error)
             output["grounding"] = grounding
         return Answer(generation.answer, trace, sources, grounding)
+
+
+def _content_hash(pdf: bytes) -> str:
+    return sha256(pdf).hexdigest()

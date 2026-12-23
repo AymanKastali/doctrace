@@ -1,22 +1,12 @@
-# The whole doctrace stack. GPU by default; `compose.cpu.yaml` drops the GPU reservation.
-# Every published port is bound to loopback: nothing is reachable from the LAN.
-
-x-hardening: &hardening
-  security_opt: [no-new-privileges:true]
-  cap_drop: [ALL]
-
-x-app-image: &app-image
-  build:
-    context: .
-  image: doctrace:local
-
-x-ollama-image: &ollama-image ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+# Qdrant only: the app and every model run natively.
+# The published port is bound to loopback: nothing is reachable from the LAN.
 
 services:
   qdrant:
     image: qdrant/qdrant:v1.20.4-unprivileged@sha256:da8c67842e3d12bf4c553f43187e5777a23eaa73a40ed9014a14f6d7198a048c
     restart: unless-stopped
-    <<: *hardening
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     environment:
       QDRANT__TELEMETRY_DISABLED: "true"
     volumes:
@@ -35,85 +25,5 @@ services:
       retries: 5
       start_period: 10s
 
-  ollama:
-    image: *ollama-image
-    restart: unless-stopped
-    # Runs as root: the official image has no non-root user. Mitigated by
-    # cap_drop, no-new-privileges and the loopback-only port.
-    <<: *hardening
-    volumes:
-      - ollama_models:/root/.ollama
-    ports:
-      - 127.0.0.1:11434:11434
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-    healthcheck:
-      test: [CMD, ollama, list]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-
-  # One-shot: pulls the chat and embedding models once; a second run downloads nothing.
-  ollama-init:
-    image: *ollama-image
-    restart: "no"
-    <<: *hardening
-    entrypoint: [sh, /doctrace/pull-models.sh]
-    environment:
-      OLLAMA_HOST: ollama:11434
-      DOCTRACE_LLM_MODEL: ${DOCTRACE_LLM_MODEL:?set it in .env}
-      DOCTRACE_EMBEDDING_MODEL: ${DOCTRACE_EMBEDDING_MODEL:?set it in .env}
-    volumes:
-      - ./docker/ollama/pull-models.sh:/doctrace/pull-models.sh:ro
-    depends_on:
-      ollama:
-        condition: service_healthy
-
-  # One-shot: downloads Docling's models, the tokenizer, the injection classifier and the
-  # reranker into a volume; the only container that fetches them.
-  models-init:
-    <<: [*app-image, *hardening]
-    command: [python, -m, doctrace.download_models]
-    restart: "no"
-    environment:
-      DOCTRACE_MODELS_DIR: /var/lib/doctrace/models
-    volumes:
-      - doctrace_models:/var/lib/doctrace/models
-    healthcheck:
-      disable: true
-
-  app:
-    <<: [*app-image, *hardening]
-    restart: unless-stopped
-    environment:
-      DOCTRACE_OLLAMA_URL: http://ollama:11434
-      DOCTRACE_QDRANT_URL: http://qdrant:6333
-      DOCTRACE_QDRANT_COLLECTION: ${DOCTRACE_QDRANT_COLLECTION:?set it in .env}
-      DOCTRACE_LLM_MODEL: ${DOCTRACE_LLM_MODEL:?set it in .env}
-      DOCTRACE_EMBEDDING_MODEL: ${DOCTRACE_EMBEDDING_MODEL:?set it in .env}
-      DOCTRACE_MODELS_DIR: /var/lib/doctrace/models
-      # Offline at runtime: Hugging Face libraries must never reach the network.
-      HF_HUB_OFFLINE: "1"
-      TRANSFORMERS_OFFLINE: "1"
-    volumes:
-      - doctrace_models:/var/lib/doctrace/models:ro
-    ports:
-      - 127.0.0.1:8501:8501
-    depends_on:
-      qdrant:
-        condition: service_healthy
-      ollama-init:
-        condition: service_completed_successfully
-      models-init:
-        condition: service_completed_successfully
-
 volumes:
   qdrant_data:
-  ollama_models:
-  doctrace_models:

@@ -1,0 +1,20 @@
+[browser]
+gatherUsageStats = false
+
+[server]
+address = "127.0.0.1"
+showEmailPrompt = false
+
+# Cool slate: Streamlit's own dark theme has brownish greys.
+[theme]
+base = "dark"
+primaryColor = "#3b82f6"
+backgroundColor = "#0f141b"
+secondaryBackgroundColor = "#1d2530"
+textColor = "#e6eaf0"
+borderColor = "#303b4a"
+grayColor = "#94a3b8"
+
+[theme.sidebar]
+backgroundColor = "#151b24"
+secondaryBackgroundColor = "#1d2530"

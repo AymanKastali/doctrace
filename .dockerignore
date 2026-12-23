@@ -1,6 +1,0 @@
-# Allow-list: the build sees only what uv needs to install the project.
-*
-!pyproject.toml
-!uv.lock
-!.python-version
-!src

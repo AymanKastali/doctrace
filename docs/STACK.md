@@ -1,16 +1,18 @@
 # doctrace — Tech Stack
 
-**Constraints:** Python only · one `make up` · fully offline after the first model download ·
+**Constraints:** Python only · one `make run` · fully offline after the first model download ·
 runs on the author's laptop (i7-13620H, 30 GB RAM, RTX 4070 Laptop 8 GB VRAM).
 
-## Services (docker compose)
+## Services
 
-| Service | Image | Role |
+| Service | Runs | Role |
 |---|---|---|
-| `app` | custom (Python 3.14, uv) | Streamlit UI running the whole pipeline in-process |
-| `ollama` | `ollama/ollama:0.40.25` (GPU; `compose.cpu.yaml` for CPU only) | Chat and embedding models |
-| `qdrant` | `qdrant/qdrant:v1.20.4-unprivileged` | Dense vectors, BM25 full-text index, RRF fusion |
-| `ollama-init`, `models-init` | one-shot | Pull/download every model once |
+| App | native (Python 3.14, uv) | Streamlit UI running the whole pipeline in-process |
+| Ollama 0.40.25 | native | Chat and embedding models |
+| Qdrant | compose, `qdrant/qdrant:v1.20.4-unprivileged` | Dense vectors, BM25 full-text index, RRF fusion |
+
+The app and every model run natively: Ollama uses the GPU directly, with no NVIDIA container
+runtime to install and no image to build.
 
 ## Pipeline
 
@@ -39,7 +41,7 @@ No RAG framework: each step is a few lines around a focused library.
 | Tests | pytest, unit tests of the pure logic |
 | Config | pydantic-settings, `.env.example` |
 | Git hooks | pre-commit: ruff + gitleaks on commit, `make check` on push |
-| Container | multi-stage uv build, non-root user, healthcheck, images pinned by tag + digest, loopback-only ports |
+| Container | Qdrant only: non-root user, healthcheck, image pinned by tag + digest, loopback-only port |
 
 ## VRAM budget (8 GB)
 

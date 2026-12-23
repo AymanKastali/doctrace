@@ -1,7 +1,0 @@
-# Override for machines without the NVIDIA runtime: Ollama runs on the CPU.
-services:
-  ollama:
-    deploy:
-      resources:
-        reservations:
-          devices: !reset []

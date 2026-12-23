@@ -1,11 +1,9 @@
-"""Downloads every local model once (`make models`); the app then runs fully offline.
-
-Ollama's models (chat and embedding) are pulled by the compose `ollama-init` service instead.
-"""
+"""Downloads every local model once (`make models`); the app then runs fully offline."""
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import ollama
 from docling.utils import model_downloader
 from huggingface_hub import snapshot_download
 
@@ -15,8 +13,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 # Weights as safetensors plus tokenizer files only: never pickles or ONNX exports.
-# Both the injection classifier and the reranker are sequence classifiers.
 TOKENIZER_FILES = ("tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt")
+# Both the injection classifier and the reranker are sequence classifiers.
 SEQUENCE_CLASSIFIER_FILES = (
     "config.json",
     "model.safetensors",
@@ -38,6 +36,19 @@ class PinnedModel:
 
 def main() -> None:
     settings = Settings()
+    # First, so a stopped Ollama fails before the other downloads start.
+    _pull_ollama_models(settings)
+    _download_docling_models(settings)
+    _download_hugging_face_models(settings)
+
+
+def _pull_ollama_models(settings: Settings) -> None:
+    client = ollama.Client(host=str(settings.ollama_url))
+    for model_name in (settings.llm_model, settings.embedding_model):
+        client.pull(model_name)
+
+
+def _download_docling_models(settings: Settings) -> None:
     model_downloader.download_models(
         output_dir=settings.docling_models_dir,
         with_layout=True,
@@ -47,6 +58,9 @@ def main() -> None:
         with_picture_classifier=False,
         with_rapidocr=False,
     )
+
+
+def _download_hugging_face_models(settings: Settings) -> None:
     for model in _hugging_face_models(settings):
         snapshot_download(
             model.repo,
